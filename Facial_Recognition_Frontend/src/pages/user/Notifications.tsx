@@ -64,6 +64,17 @@ const Notifications = () => {
     return <Info size={20} />;
   };
 
+  const getTitle = (msg: string) => {
+    const m = msg.toLowerCase();
+    if (m.includes('time in')) return 'Time In recorded';
+    if (m.includes('time out')) return 'Time Out reminder';
+    if (m.includes('face profile')) return 'Face profile updated';
+    if (m.includes('maintenance') || m.includes('system')) return 'System update';
+    if (m.includes('late')) return 'Late arrival';
+    if (m.includes('success') || m.includes('recorded')) return 'Attendance recorded';
+    return 'Campus update';
+  };
+
   const formatTimestamp = (date: Date | string) => {
     const diff = Date.now() - new Date(date).getTime();
     const h = Math.floor(diff / 3600000);
@@ -80,16 +91,18 @@ const Notifications = () => {
     <div className="notifications-page">
 
       {/* Header */}
-      <div className="notifications-header">
+      <div className="page-header">
         <div className="page-title-block">
           <h2>Notifications</h2>
           <p className="page-subtitle">Stay updated on your attendance and system alerts.</p>
         </div>
         {unreadCount > 0 && (
-          <button className="btn-mark-all" onClick={markAllAsRead}>
-            <CheckCheck size={15} />
-            Mark all as read
-          </button>
+          <div className="page-header-actions">
+            <button className="btn-mark-all" onClick={markAllAsRead}>
+              <CheckCheck size={15} />
+              Mark all as read
+            </button>
+          </div>
         )}
       </div>
 
@@ -128,7 +141,7 @@ const Notifications = () => {
               </div>
               <div className="notification-content">
                 <div className="notification-header">
-                  <h4>Notification</h4>
+                  <h4>{getTitle(notif.message)}</h4>
                   <button
                     className="btn-delete"
                     onClick={e => { e.stopPropagation(); deleteNotification(notif.id); }}

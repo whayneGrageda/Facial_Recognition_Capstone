@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { UserPlus, Download, Edit, Archive, Search, X, Camera, Video } from 'lucide-react';
+import { ChevronLeft, ChevronRight, UserPlus, Download, Edit, Archive, Search, X, Camera, Video } from 'lucide-react';
 import Modal from './Modal';
 import { userService } from '../services/userService';
 import type { CollegeUser, ShsUser } from '../types';
@@ -116,9 +116,10 @@ const ModeratorUserManagement = ({ userType }: ModeratorUserManagementProps) => 
   };
 
   // Pagination
-  const totalPages = Math.ceil(totalCount / recordsPerPage);
+  const totalPages = Math.max(1, Math.ceil(totalCount / recordsPerPage));
   const startIndex = (currentPage - 1) * recordsPerPage;
   const endIndex = Math.min(startIndex + recordsPerPage, totalCount);
+  const hasActiveFilters = Boolean(searchQuery || selectedFilter || selectedYear);
 
   const goToPage = (page: number) => {
     setCurrentPage(Math.max(1, Math.min(page, totalPages)));
@@ -305,207 +306,209 @@ const ModeratorUserManagement = ({ userType }: ModeratorUserManagementProps) => 
 
   return (
     <div className="user-management">
-      {/* Header with Actions */}
-      <div className="management-header">
-        <div className="status-indicator">
-          <span className="status-dot"></span>
-          <span>System Online</span>
+      <div className="page-header">
+        <div className="page-title-block">
+          <h2>{userType === 'college' ? 'College users' : 'Senior high users'}</h2>
+          <p className="page-subtitle">
+            Manage {userType === 'college' ? 'college' : 'senior high'} student accounts and face profiles.
+          </p>
         </div>
-        <div className="header-actions">
-          <button className="btn btn-primary btn-sm" onClick={handleAddUser}>
-            <UserPlus size={16} />
-            <span>Add User</span>
-          </button>
+        <div className="page-header-actions">
           <button onClick={downloadCSV} className="btn btn-secondary btn-sm">
-            <Download size={16} />
+            <Download size={15} />
             <span>Download CSV</span>
           </button>
+          <button className="btn btn-primary btn-sm" onClick={handleAddUser}>
+            <UserPlus size={15} />
+            <span>Add user</span>
+          </button>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="filters-container">
-        <div className="filters-grid">
-          <div className="filter-group">
-            <label>Filter by {getFilterLabel()}</label>
-            <select value={selectedFilter} onChange={(e) => setSelectedFilter(e.target.value)} className="form-select">
-              <option value="">All {getFilterLabel()}s</option>
-              <option value="Information Technology">Information Technology</option>
-              <option value="Computer Science">Computer Science</option>
-            </select>
+      <div className="data-card">
+        <div className="data-toolbar">
+          <div className="data-toolbar-search">
+            <Search size={15} className="search-icon" aria-hidden="true" />
+            <input
+              type="text"
+              placeholder="Search by name, ID, or email"
+              aria-label="Search users"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="form-input"
+            />
           </div>
 
-          <div className="filter-group">
-            <label>Filter by {getYearLabel()}</label>
-            <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)} className="form-select">
-              <option value="">All {getYearLabel()}s</option>
-              <option value="1st Year">1st Year</option>
-              <option value="2nd Year">2nd Year</option>
-              <option value="3rd Year">3rd Year</option>
-              <option value="4th Year">4th Year</option>
-            </select>
-          </div>
+          <select
+            value={selectedFilter}
+            onChange={(e) => setSelectedFilter(e.target.value)}
+            className="form-select"
+            aria-label={`Filter by ${getFilterLabel().toLowerCase()}`}
+          >
+            <option value="">All {getFilterLabel().toLowerCase()}s</option>
+            <option value="Information Technology">Information Technology</option>
+            <option value="Computer Science">Computer Science</option>
+          </select>
 
-          <div className="filter-group">
-            <label>Search</label>
-            <div className="search-input-wrapper">
-              <Search size={16} className="search-icon" />
-              <input
-                type="text"
-                placeholder="Search by ID, email, name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="form-input search-input"
-              />
+          <select
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(e.target.value)}
+            className="form-select"
+            aria-label={`Filter by ${getYearLabel().toLowerCase()}`}
+          >
+            <option value="">All {getYearLabel().toLowerCase()}s</option>
+            <option value="1st Year">1st Year</option>
+            <option value="2nd Year">2nd Year</option>
+            <option value="3rd Year">3rd Year</option>
+            <option value="4th Year">4th Year</option>
+          </select>
+
+          <button
+            onClick={clearFilters}
+            className="btn btn-ghost btn-sm data-toolbar-reset"
+            disabled={!hasActiveFilters}
+          >
+            <X size={15} />
+            <span>Reset</span>
+          </button>
+        </div>
+
+        {selectedUsers.length > 0 && (
+          <div className="data-bulkbar">
+            <span className="data-bulk-count">
+              {selectedUsers.length} {selectedUsers.length === 1 ? 'user' : 'users'} selected
+            </span>
+            <div className="data-bulk-actions">
+              <button className="btn btn-sm btn-ghost" onClick={handleBulkArchive}>
+                <Archive size={15} />
+                <span>Archive</span>
+              </button>
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => setIsScheduleArchiveModalOpen(true)}
+              >
+                <Archive size={15} />
+                <span>Schedule archive</span>
+              </button>
             </div>
           </div>
-        </div>
+        )}
 
-        <button onClick={clearFilters} className="btn btn-ghost btn-sm clear-filters-btn">
-          <X size={16} />
-          <span>Clear Filters</span>
-        </button>
-      </div>
-
-      {/* Bulk Actions Bar */}
-      {selectedUsers.length > 0 && (
-        <div className="bulk-actions-bar">
-          <span className="bulk-count">{selectedUsers.length} user(s) selected</span>
-          <div className="bulk-actions">
-            <button className="btn btn-sm bulk-btn-warning" onClick={handleBulkArchive}>
-              <Archive size={16} />
-              <span>Archive Selected</span>
-            </button>
-            <button 
-              className="btn btn-sm bulk-btn-schedule"
-              onClick={() => setIsScheduleArchiveModalOpen(true)}
-            >
-              <Archive size={16} />
-              <span>Schedule Archive</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Records Count */}
-      <div className="records-info">
-        Showing {startIndex + 1} to {endIndex} of {totalCount} users
-      </div>
-
-      {/* Table */}
-      <div className="table-container">
-        <table className="user-table">
-          <thead>
-            <tr>
-              <th>
-                <input
-                  type="checkbox"
-                  checked={selectedUsers.length === users.length && users.length > 0}
-                  onChange={toggleSelectAll}
-                  className="checkbox"
-                />
-              </th>
-              <th>ID</th>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Student ID</th>
-              {userType === 'college' && <th>Course</th>}
-              {userType === 'shs' && <th>Strand</th>}
-              <th>{getYearLabel()}</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
+        <div className="data-table-scroll">
+          <table className="data-table user-table">
+            <thead>
               <tr>
-                <td colSpan={8} className="loading-cell">Loading...</td>
+                <th>
+                  <input
+                    type="checkbox"
+                    checked={selectedUsers.length === users.length && users.length > 0}
+                    onChange={toggleSelectAll}
+                    className="checkbox"
+                    aria-label="Select all users on this page"
+                  />
+                </th>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Student ID</th>
+                {userType === 'college' && <th>Course</th>}
+                {userType === 'shs' && <th>Strand</th>}
+                <th>{getYearLabel()}</th>
+                <th>Actions</th>
               </tr>
-            ) : users.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="empty-cell">No users found</td>
-              </tr>
-            ) : (
-              users.map((user) => (
-                <tr key={user.id}>
-                  <td>
-                    <input
-                      type="checkbox"
-                      checked={selectedUsers.includes(user.id)}
-                      onChange={() => toggleSelectUser(user.id)}
-                      className="checkbox"
-                    />
-                  </td>
-                  <td>{user.id}</td>
-                  <td>
-                    {'name' in user && user.name 
-                      ? user.name 
-                      : 'first_name' in user && 'last_name' in user
-                        ? `${user.first_name} ${user.last_name}`
-                        : 'N/A'}
-                  </td>
-                  <td>{'email' in user ? user.email : 'N/A'}</td>
-                  <td>{'student_id' in user ? user.student_id : 'N/A'}</td>
-                  {userType === 'college' && <td>{'course_name' in user ? user.course_name : 'N/A'}</td>}
-                  {userType === 'shs' && <td>{'strand_name' in user ? user.strand_name : 'N/A'}</td>}
-                  <td>{'year_name' in user ? user.year_name : 'grade_name' in user ? user.grade_name : 'N/A'}</td>
-                  <td>
-                    <div className="action-buttons">
-                      <button 
-                        className="btn-icon btn-icon-success" 
-                        title="Edit"
-                        onClick={() => handleEditUser(user)}
-                      >
-                        <Edit size={16} />
-                      </button>
-                      <button 
-                        className="btn-icon btn-icon-warning" 
-                        title="Archive"
-                        onClick={() => handleArchiveUser(user.id)}
-                      >
-                        <Archive size={16} />
-                      </button>
-                    </div>
-                  </td>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="data-table-empty">Loading users…</td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="data-table-empty">No users found</td>
+                </tr>
+              ) : (
+                users.map((user) => (
+                  <tr key={user.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={selectedUsers.includes(user.id)}
+                        onChange={() => toggleSelectUser(user.id)}
+                        className="checkbox"
+                        aria-label="Select user"
+                      />
+                    </td>
+                    <td className="cell-muted cell-mono">{user.id}</td>
+                    <td className="cell-strong">
+                      {'name' in user && user.name
+                        ? user.name
+                        : 'first_name' in user && 'last_name' in user
+                          ? `${user.first_name} ${user.last_name}`
+                          : 'N/A'}
+                    </td>
+                    <td className="cell-muted">{'email' in user ? user.email : 'N/A'}</td>
+                    <td className="cell-mono">{'student_id' in user ? user.student_id : 'N/A'}</td>
+                    {userType === 'college' && <td>{'course_name' in user ? user.course_name : 'N/A'}</td>}
+                    {userType === 'shs' && <td>{'strand_name' in user ? user.strand_name : 'N/A'}</td>}
+                    <td>{'year_name' in user ? user.year_name : 'grade_name' in user ? user.grade_name : 'N/A'}</td>
+                    <td>
+                      <div className="action-buttons">
+                        <button
+                          className="btn-icon btn-icon-success"
+                          title="Edit"
+                          aria-label="Edit user"
+                          onClick={() => handleEditUser(user)}
+                        >
+                          <Edit size={15} />
+                        </button>
+                        <button
+                          className="btn-icon btn-icon-warning"
+                          title="Archive"
+                          aria-label="Archive user"
+                          onClick={() => handleArchiveUser(user.id)}
+                        >
+                          <Archive size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
-      {/* Pagination */}
-      <div className="pagination">
-        <button
-          onClick={() => goToPage(1)}
-          disabled={currentPage === 1}
-          className="btn btn-ghost btn-sm"
-        >
-          First
-        </button>
-        <button
-          onClick={() => goToPage(currentPage - 1)}
-          disabled={currentPage === 1}
-          className="btn btn-ghost btn-sm"
-        >
-          Previous
-        </button>
-        <span className="page-info">
-          Page {currentPage} of {totalPages}
-        </span>
-        <button
-          onClick={() => goToPage(currentPage + 1)}
-          disabled={currentPage === totalPages}
-          className="btn btn-ghost btn-sm"
-        >
-          Next
-        </button>
-        <button
-          onClick={() => goToPage(totalPages)}
-          disabled={currentPage === totalPages}
-          className="btn btn-ghost btn-sm"
-        >
-          Last
-        </button>
+        <div className="data-footer">
+          <span className="data-footer-info" aria-live="polite">
+            {totalCount === 0
+              ? 'No users to display'
+              : `Showing ${startIndex + 1}–${endIndex} of ${totalCount} users`}
+          </span>
+
+          {totalCount > 0 && (
+            <div className="data-pagination">
+              <button
+                onClick={() => goToPage(currentPage - 1)}
+                disabled={currentPage === 1}
+                className="btn btn-secondary btn-sm"
+              >
+                <ChevronLeft size={14} />
+                Previous
+              </button>
+              <span className="page-info">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                onClick={() => goToPage(currentPage + 1)}
+                disabled={currentPage === totalPages}
+                className="btn btn-secondary btn-sm"
+              >
+                Next
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Edit User Modal */}
@@ -515,7 +518,7 @@ const ModeratorUserManagement = ({ userType }: ModeratorUserManagementProps) => 
           setIsEditModalOpen(false);
           setEditingUser(null);
         }}
-        title="Edit User"
+        title="Edit user"
         size="md"
       >
         {editingUser && (
@@ -629,7 +632,7 @@ const ModeratorUserManagement = ({ userType }: ModeratorUserManagementProps) => 
                 Cancel
               </button>
               <button onClick={handleSaveUser} className="btn btn-primary">
-                Save Changes
+                Save changes
               </button>
             </div>
           </div>
@@ -643,7 +646,7 @@ const ModeratorUserManagement = ({ userType }: ModeratorUserManagementProps) => 
           setIsScheduleArchiveModalOpen(false);
           setArchiveDate('');
         }}
-        title="Schedule Archive"
+        title="Schedule archive"
         size="sm"
       >
         <div className="schedule-archive-form">
@@ -705,7 +708,7 @@ const ModeratorUserManagement = ({ userType }: ModeratorUserManagementProps) => 
       <Modal
         isOpen={isAddUserModalOpen}
         onClose={handleCloseAddUser}
-        title="Add New User"
+        title="Add new user"
         size="lg"
       >
         <div className="add-user-form">

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { UserPlus, Download, Edit, Archive, Trash2, Search, X, Camera, Video, CreditCard } from 'lucide-react';
+import { ChevronLeft, ChevronRight, UserPlus, Download, Edit, Archive, Trash2, Search, X, Camera, Video, CreditCard } from 'lucide-react';
 import Modal from './Modal';
 import { userService } from '../services/userService';
 import { guestService } from '../services/guestService';
@@ -7,6 +7,12 @@ import { moderatorService } from '../services/moderatorService';
 import { faceImageService } from '../services/faceImageService';
 import { metadataService } from '../services/metadataService';
 import type { CollegeUser, ShsUser, FacultyUser, Guest, Moderator, Course, Year, Strand, Grade, Department } from '../types';
+import {
+  FacePoseDetector,
+  getPoseGuidance,
+  FaceOrientation,
+  PoseDetection,
+} from '../utils/facePose';
 import './UserManagement.css';
 
 type User = CollegeUser | ShsUser | FacultyUser | Guest | Moderator;
@@ -14,6 +20,22 @@ type User = CollegeUser | ShsUser | FacultyUser | Guest | Moderator;
 interface UserManagementProps {
   userType: 'college' | 'shs' | 'faculty' | 'guests' | 'moderators';
 }
+
+type CapturePose = 'center' | 'left' | 'right';
+const CAPTURE_PLAN: Array<{ label: CapturePose; prompt: string; frames: number }> = [
+  { label: 'center', prompt: 'Look straight at the camera', frames: 8 },
+  { label: 'left', prompt: 'Slowly turn your head to the left', frames: 7 },
+  { label: 'right', prompt: 'Slowly turn your head to the right', frames: 7 },
+  { label: 'center', prompt: 'Face the camera again and hold still', frames: 8 },
+];
+const TARGET_FRAMES = CAPTURE_PLAN.reduce((total, phase) => total + phase.frames, 0);
+const EMPTY_POSE: PoseDetection = {
+  faceDetected: false,
+  orientation: 'none',
+  yaw: null,
+  faceHeight: 0,
+  faceWidth: 0,
+};
 
 const UserManagement = ({ userType }: UserManagementProps) => {
   const [loading, setLoading] = useState(false);
@@ -39,9 +61,15 @@ const UserManagement = ({ userType }: UserManagementProps) => {
   
   // Face capture states
   const [capturedFrames, setCapturedFrames] = useState<string[]>([]);
+  const [capturedPoseLabels, setCapturedPoseLabels] = useState<string[]>([]);
   const [captureCount, setCaptureCount] = useState(0);
+  const [capturePrompt, setCapturePrompt] = useState(CAPTURE_PLAN[0].prompt);
+  const [poseDetectorReady, setPoseDetectorReady] = useState(false);
+  const [poseLoadError, setPoseLoadError] = useState<string | null>(null);
+  const [detectedPose, setDetectedPose] = useState<FaceOrientation>('none');
+  const [poseMatched, setPoseMatched] = useState(false);
+  const [poseHint, setPoseHint] = useState('Loading live pose detection...');
   const [countdown, setCountdown] = useState<number | null>(null);
-  const TARGET_FRAMES = 50;
   
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -51,6 +79,12 @@ const UserManagement = ({ userType }: UserManagementProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const captureIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const poseIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const poseDetectorRef = useRef<FacePoseDetector | null>(null);
+  const poseDetectorReadyRef = useRef(false);
+  const detectedPoseRef = useRef<PoseDetection>(EMPTY_POSE);
+  const phaseIndexRef = useRef(0);
+  const phaseCapturedRef = useRef(0);
   
   // New user form data
   const [newUserData, setNewUserData] = useState({
@@ -174,6 +208,75 @@ const UserManagement = ({ userType }: UserManagementProps) => {
     }
   }, [videoStream]);
 
+  // Load the pose landmarker when the Add User camera modal opens.
+  useEffect(() => {
+    if (!isAddUserModalOpen || userType === 'moderators') return;
+    let cancelled = false;
+    const detector = new FacePoseDetector();
+    poseDetectorRef.current = detector;
+    poseDetectorReadyRef.current = false;
+    setPoseDetectorReady(false);
+    setPoseLoadError(null);
+    setPoseHint('Loading live pose detection...');
+    detector
+      .init()
+      .then(() => {
+        if (cancelled) {
+          detector.close();
+          return;
+        }
+        poseDetectorReadyRef.current = true;
+        setPoseDetectorReady(true);
+        setPoseHint('Face the camera and keep your face inside the guide.');
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        console.error('Face pose detector failed to load:', error);
+        const message = 'Live left/right pose detection could not load. Refresh and try again.';
+        setPoseLoadError(message);
+        setPoseHint(message);
+      });
+    return () => {
+      cancelled = true;
+      poseDetectorReadyRef.current = false;
+      if (poseIntervalRef.current) {
+        clearInterval(poseIntervalRef.current);
+        poseIntervalRef.current = null;
+      }
+      detector.close();
+      if (poseDetectorRef.current === detector) poseDetectorRef.current = null;
+    };
+  }, [isAddUserModalOpen, userType]);
+
+  // Continuously read live orientation while the Add User camera modal is open.
+  useEffect(() => {
+    if (!isAddUserModalOpen || !videoStream || !poseDetectorReady) {
+      if (poseIntervalRef.current) {
+        clearInterval(poseIntervalRef.current);
+        poseIntervalRef.current = null;
+      }
+      return;
+    }
+    poseIntervalRef.current = setInterval(() => {
+      const video = videoRef.current;
+      const detector = poseDetectorRef.current;
+      if (!video || !detector || video.readyState < 2 || !video.videoWidth) return;
+      const detection = detector.detect(video);
+      detectedPoseRef.current = detection;
+      setDetectedPose(detection.orientation);
+      const activePhase = CAPTURE_PLAN[Math.min(phaseIndexRef.current, CAPTURE_PLAN.length - 1)];
+      const guidance = getPoseGuidance(detection, activePhase.label);
+      setPoseMatched(guidance.matched);
+      setPoseHint(guidance.hint);
+    }, 90);
+    return () => {
+      if (poseIntervalRef.current) {
+        clearInterval(poseIntervalRef.current);
+        poseIntervalRef.current = null;
+      }
+    };
+  }, [isAddUserModalOpen, videoStream, poseDetectorReady]);
+
   const downloadCSV = async () => {
     try {
       setLoading(true);
@@ -225,9 +328,10 @@ const UserManagement = ({ userType }: UserManagementProps) => {
   };
 
   // Pagination
-  const totalPages = Math.ceil(totalCount / recordsPerPage);
+  const totalPages = Math.max(1, Math.ceil(totalCount / recordsPerPage));
   const startIndex = (currentPage - 1) * recordsPerPage;
   const endIndex = Math.min(startIndex + recordsPerPage, totalCount);
+  const hasActiveFilters = Boolean(searchQuery || selectedFilter || selectedYear || selectedPurpose || selectedVisitDate);
 
   const goToPage = (page: number) => {
     setCurrentPage(Math.max(1, Math.min(page, totalPages)));
@@ -469,7 +573,12 @@ const UserManagement = ({ userType }: UserManagementProps) => {
       setVideoStream(null);
       
       const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { width: 640, height: 480, facingMode: 'user' } 
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+          facingMode: 'user',
+        } 
       });
       setVideoStream(stream);
       if (videoRef.current) {
@@ -517,24 +626,47 @@ const UserManagement = ({ userType }: UserManagementProps) => {
 
     setIsRecording(true);
     setCaptureCount(0);
+    phaseIndexRef.current = 0;
+    phaseCapturedRef.current = 0;
+    setCapturePrompt(CAPTURE_PLAN[0].prompt);
     const frames: string[] = [];
-    console.log('Starting face capture...');
+    const labels: string[] = [];
+    console.log('Starting pose-gated guided face capture...');
 
     captureIntervalRef.current = setInterval(() => {
-      if (frames.length >= TARGET_FRAMES) {
-        stopCapturing(frames);
+      const phaseIndex = phaseIndexRef.current;
+      if (phaseIndex >= CAPTURE_PLAN.length) {
+        stopCapturing(frames, labels);
         return;
       }
+      const phase = CAPTURE_PLAN[phaseIndex];
+      const detection = detectedPoseRef.current;
+      const guidance = getPoseGuidance(detection, phase.label);
+      setPoseMatched(guidance.matched);
+      setPoseHint(guidance.hint);
+      setCapturePrompt(phase.prompt);
+      if (!guidance.matched) return;
 
       const frame = captureFrame();
-      if (frame) {
-        frames.push(frame);
-        setCaptureCount(frames.length);
+      if (!frame) return;
+      frames.push(frame);
+      labels.push(phase.label);
+      phaseCapturedRef.current += 1;
+      setCaptureCount(frames.length);
+      if (phaseCapturedRef.current >= phase.frames) {
+        phaseIndexRef.current += 1;
+        phaseCapturedRef.current = 0;
+        if (phaseIndexRef.current < CAPTURE_PLAN.length) {
+          setCapturePrompt(CAPTURE_PLAN[phaseIndexRef.current].prompt);
+          setPoseMatched(false);
+        } else {
+          stopCapturing(frames, labels);
+        }
       }
     }, 100);
   };
 
-  const stopCapturing = (frames: string[]) => {
+  const stopCapturing = (frames: string[], labels: string[]) => {
     if (captureIntervalRef.current) {
       clearInterval(captureIntervalRef.current);
       captureIntervalRef.current = null;
@@ -544,6 +676,12 @@ const UserManagement = ({ userType }: UserManagementProps) => {
     setIsRecording(prev => {
       if (prev) {
         setCapturedFrames(frames);
+        setCapturedPoseLabels(labels);
+        setPoseHint(
+          frames.length >= TARGET_FRAMES
+            ? 'All guided poses captured. Review and submit.'
+            : 'Capture stopped before every pose was detected. Please recapture.'
+        );
       }
       return false;
     });
@@ -551,13 +689,22 @@ const UserManagement = ({ userType }: UserManagementProps) => {
 
   const handleStartRecording = () => {
     if (!videoStream || !videoRef.current) return;
+    if (!poseDetectorReady || poseLoadError) {
+      alert(poseLoadError || 'Wait for live pose detection to finish loading.');
+      return;
+    }
 
     if (captureIntervalRef.current) clearInterval(captureIntervalRef.current);
     if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
     
     setCapturedFrames([]);
+    setCapturedPoseLabels([]);
     setCaptureCount(0);
+    phaseIndexRef.current = 0;
+    phaseCapturedRef.current = 0;
     setIsRecording(false);
+    setCapturePrompt(CAPTURE_PLAN[0].prompt);
+    setPoseMatched(false);
     setCountdown(3);
 
     countdownIntervalRef.current = setInterval(() => {
@@ -593,8 +740,12 @@ const UserManagement = ({ userType }: UserManagementProps) => {
       purpose: '',
     });
     setCapturedFrames([]);
+    setCapturedPoseLabels([]);
     setCaptureCount(0);
     setCountdown(null);
+    setCapturePrompt(CAPTURE_PLAN[0].prompt);
+    setPoseMatched(false);
+    setPoseHint('Loading live pose detection...');
     
     // Only start camera for non-moderator user types
     if (userType !== 'moderators') {
@@ -612,12 +763,20 @@ const UserManagement = ({ userType }: UserManagementProps) => {
       clearInterval(countdownIntervalRef.current);
       countdownIntervalRef.current = null;
     }
+    if (poseIntervalRef.current) {
+      clearInterval(poseIntervalRef.current);
+      poseIntervalRef.current = null;
+    }
     setIsAddUserModalOpen(false);
     setIsRecording(false);
     setIsScanning(false);
     setCapturedFrames([]);
+    setCapturedPoseLabels([]);
     setCaptureCount(0);
     setCountdown(null);
+    setCapturePrompt(CAPTURE_PLAN[0].prompt);
+    setPoseMatched(false);
+    setPoseHint('Loading live pose detection...');
   };
   
   const handleNewUserInputChange = (field: string, value: string) => {
@@ -643,10 +802,30 @@ const UserManagement = ({ userType }: UserManagementProps) => {
     }
 
     setLoading(true);
+    let createdId: number | null = null;
+    let subjectPrefix: string | null = null;
+    const rollbackCreated = async () => {
+      if (!createdId || !subjectPrefix) return;
+      try {
+        await faceImageService.deleteFaceImages(`${subjectPrefix}:${createdId}`);
+      } catch {
+        // Best-effort cleanup; the backend permanent delete below also removes images.
+      }
+      try {
+        if (userType === 'college') await userService.college.permanentDelete(createdId);
+        else if (userType === 'shs') await userService.shs.permanentDelete(createdId);
+        else if (userType === 'faculty') await userService.faculty.permanentDelete(createdId);
+        else if (userType === 'guests') await guestService.permanentDelete(createdId);
+      } catch (rollbackError) {
+        console.error('Failed to roll back user after face enrollment failure:', rollbackError);
+      }
+    };
+
     try {
       // 1. Create user in database
+      let created: any = null;
       if (userType === 'college') {
-        await userService.college.create({
+        created = await userService.college.create({
           first_name: newUserData.firstName,
           middle_initial: newUserData.middleInitial || undefined,
           last_name: newUserData.lastName,
@@ -657,8 +836,9 @@ const UserManagement = ({ userType }: UserManagementProps) => {
           course_id: parseInt(newUserData.courseOrStrandOrDept),
           year_id: parseInt(newUserData.yearOrGrade),
         });
+        subjectPrefix = 'college';
       } else if (userType === 'shs') {
-        await userService.shs.create({
+        created = await userService.shs.create({
           first_name: newUserData.firstName,
           middle_initial: newUserData.middleInitial || undefined,
           last_name: newUserData.lastName,
@@ -669,8 +849,9 @@ const UserManagement = ({ userType }: UserManagementProps) => {
           strand_id: parseInt(newUserData.courseOrStrandOrDept),
           grade_id: parseInt(newUserData.yearOrGrade),
         });
+        subjectPrefix = 'shs';
       } else if (userType === 'faculty') {
-        await userService.faculty.create({
+        created = await userService.faculty.create({
           first_name: newUserData.firstName,
           middle_initial: newUserData.middleInitial || undefined,
           last_name: newUserData.lastName,
@@ -679,12 +860,14 @@ const UserManagement = ({ userType }: UserManagementProps) => {
           password: newUserData.password,
           department_id: parseInt(newUserData.courseOrStrandOrDept),
         });
+        subjectPrefix = 'faculty';
       } else if (userType === 'guests') {
-        await guestService.create({
+        created = await guestService.create({
           name: `${newUserData.firstName} ${newUserData.lastName}`.trim(),
           purpose: newUserData.purpose,
           contact_number: newUserData.contactNumber || undefined,
         });
+        subjectPrefix = 'guest';
       } else if (userType === 'moderators') {
         await moderatorService.create({
           username: newUserData.username,
@@ -693,18 +876,46 @@ const UserManagement = ({ userType }: UserManagementProps) => {
         });
       }
 
-      // 2. Upload face images using FULL NAME (for non-moderators)
+      // 2. Upload and validate new face profiles by stable subject key.
       if (userType !== 'moderators') {
-        const fullName = `${newUserData.firstName} ${newUserData.middleInitial ? newUserData.middleInitial + ' ' : ''}${newUserData.lastName}`.trim();
-        await faceImageService.uploadFaceImages(fullName, capturedFrames);
+        createdId = created?.id ?? null;
+        if (!createdId || !subjectPrefix) {
+          throw new Error('Could not determine created user id for face enrollment');
+        }
+        const subjectKey = `${subjectPrefix}:${createdId}`;
+        await faceImageService.uploadFaceImages(
+          subjectKey,
+          capturedFrames,
+          capturedPoseLabels
+        );
+
+        let finalStatus: any = { status: 'pending', message: 'Face validation is still processing.' };
+        for (let attempt = 0; attempt < 45; attempt += 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 700));
+          try {
+            finalStatus = await faceImageService.getEnrollmentStatus(subjectKey);
+            if (finalStatus.status === 'accepted' || finalStatus.status === 'rejected') break;
+          } catch {
+            // Keep polling through transient errors.
+          }
+        }
+
+        if (finalStatus.status !== 'accepted') {
+          await rollbackCreated();
+          throw new Error(
+            finalStatus.status === 'rejected'
+              ? finalStatus.message || 'Face enrollment was rejected.'
+              : 'Face enrollment validation timed out. The new account was rolled back.'
+          );
+        }
       }
 
-      alert(`User added successfully! ${capturedFrames.length > 0 ? `${capturedFrames.length} face images captured.` : ''}`);
+      alert(`User added successfully! Face profile accepted (${capturedFrames.length} frames captured, ${createdId ? 'validated' : 'no face profile'}).`);
       handleCloseAddUser();
       fetchUsers();
     } catch (error: any) {
       console.error('Error adding user:', error);
-      const errorMessage = error.response?.data?.message || 'Failed to add user. Please try again.';
+      const errorMessage = error?.response?.data?.message || error?.message || 'Failed to add user. Please try again.';
       alert(errorMessage);
     } finally {
       setLoading(false);
@@ -724,286 +935,289 @@ const UserManagement = ({ userType }: UserManagementProps) => {
 
   const getPageTitle = () => {
     switch (userType) {
-      case 'college':    return { title: 'College Users',    subtitle: 'Manage college student accounts and face profiles.' };
-      case 'shs':        return { title: 'SHS Users',        subtitle: 'Manage Senior High School student accounts and face profiles.' };
-      case 'faculty':    return { title: 'Faculty Users',    subtitle: 'Manage faculty member accounts and face profiles.' };
+      case 'college':    return { title: 'College users',    subtitle: 'Manage college student accounts and face profiles.' };
+      case 'shs':        return { title: 'SHS users',        subtitle: 'Manage senior high student accounts and face profiles.' };
+      case 'faculty':    return { title: 'Faculty users',    subtitle: 'Manage faculty member accounts and face profiles.' };
       case 'guests':     return { title: 'Guests',           subtitle: 'Manage guest visitor accounts and access records.' };
       case 'moderators': return { title: 'Moderators',       subtitle: 'Manage moderator accounts and system access.' };
-      default:           return { title: 'User Management',  subtitle: 'Manage user accounts and face profiles.' };
+      default:           return { title: 'User management',  subtitle: 'Manage user accounts and face profiles.' };
     }
   };
 
   return (
     <div className="user-management">
-      {/* Page Title */}
-      <div className="page-title-block">
-        <h2>{getPageTitle().title}</h2>
-        <p className="page-subtitle">{getPageTitle().subtitle}</p>
-      </div>
-
-      {/* Header with Actions */}
-      <div className="management-header">
-        <div className="status-indicator">
-          <span className="status-dot"></span>
-          <span>System Online</span>
+      <div className="page-header">
+        <div className="page-title-block">
+          <h2>{getPageTitle().title}</h2>
+          <p className="page-subtitle">{getPageTitle().subtitle}</p>
         </div>
-        <div className="header-actions">
-          <button className="btn btn-primary btn-sm" onClick={handleAddUser}>
-            <UserPlus size={16} />
-            <span>Add User</span>
-          </button>
+        <div className="page-header-actions">
           <button onClick={downloadCSV} className="btn btn-secondary btn-sm">
-            <Download size={16} />
+            <Download size={15} />
             <span>Download CSV</span>
           </button>
+          <button className="btn btn-primary btn-sm" onClick={handleAddUser}>
+            <UserPlus size={15} />
+            <span>Add user</span>
+          </button>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="filters-container">
-        <div className="filters-grid">
-          {/* Show Course/Strand/Department filter for non-guest user types */}
+      <div className="data-card">
+        <div className="data-toolbar">
+          <div className="data-toolbar-search">
+            <Search size={15} className="search-icon" aria-hidden="true" />
+            <input
+              type="text"
+              placeholder="Search by name, ID, or email"
+              aria-label="Search users"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="form-input"
+            />
+          </div>
+
           {userType !== 'guests' && userType !== 'moderators' && (
-            <div className="filter-group">
-              <label>Filter by {getFilterLabel()}</label>
-              <select value={selectedFilter} onChange={(e) => setSelectedFilter(e.target.value)} className="form-select">
-                <option value="">All {getFilterLabel()}s</option>
-                {userType === 'college' && courses.map(course => (
-                  <option key={course.id} value={course.id.toString()}>{course.name}</option>
-                ))}
-                {userType === 'shs' && strands.map(strand => (
-                  <option key={strand.id} value={strand.id.toString()}>{strand.name}</option>
-                ))}
-                {userType === 'faculty' && departments.map(dept => (
-                  <option key={dept.id} value={dept.id.toString()}>{dept.department_name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Show Year/Grade filter for college and SHS */}
-          {(userType === 'college' || userType === 'shs') && (
-            <div className="filter-group">
-              <label>Filter by {getYearLabel()}</label>
-              <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)} className="form-select">
-                <option value="">All {getYearLabel()}s</option>
-                {userType === 'college' && years.map(year => (
-                  <option key={year.id} value={year.id.toString()}>{year.year_name}</option>
-                ))}
-                {userType === 'shs' && grades.map(grade => (
-                  <option key={grade.id} value={grade.id.toString()}>{grade.grade_name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Show Purpose filter for guests */}
-          {userType === 'guests' && (
-            <div className="filter-group">
-              <label>Filter by Purpose</label>
-              <select value={selectedPurpose} onChange={(e) => setSelectedPurpose(e.target.value)} className="form-select">
-                <option value="">All Purposes</option>
-                <option value="Meeting">Meeting</option>
-                <option value="Interview">Interview</option>
-                <option value="Delivery">Delivery</option>
-                <option value="Consultation">Consultation</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-          )}
-
-          {/* Show Visit Date filter for guests */}
-          {userType === 'guests' && (
-            <div className="filter-group">
-              <label>Filter by Visit Date</label>
-              <input
-                type="date"
-                value={selectedVisitDate}
-                onChange={(e) => setSelectedVisitDate(e.target.value)}
-                className="form-input"
-              />
-            </div>
-          )}
-
-          <div className="filter-group">
-            <label>Search</label>
-            <div className="search-input-wrapper">
-              <Search size={16} className="search-icon" />
-              <input
-                type="text"
-                placeholder="Search by ID, email, name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="form-input search-input"
-              />
-            </div>
-          </div>
-        </div>
-
-        <button onClick={clearFilters} className="btn btn-ghost btn-sm clear-filters-btn">
-          <X size={16} />
-          <span>Clear Filters</span>
-        </button>
-      </div>
-
-      {/* Bulk Actions Bar */}
-      {selectedUsers.length > 0 && (
-        <div className="bulk-actions-bar">
-          <span className="bulk-count">{selectedUsers.length} user(s) selected</span>
-          <div className="bulk-actions">
-            <button className="btn btn-sm bulk-btn-warning" onClick={handleBulkArchive}>
-              <Archive size={16} />
-              <span>Archive Selected</span>
-            </button>
-            <button 
-              className="btn btn-sm bulk-btn-schedule"
-              onClick={() => setIsScheduleArchiveModalOpen(true)}
+            <select
+              value={selectedFilter}
+              onChange={(e) => setSelectedFilter(e.target.value)}
+              className="form-select"
+              aria-label={`Filter by ${getFilterLabel().toLowerCase()}`}
             >
-              <Archive size={16} />
-              <span>Schedule Archive</span>
-            </button>
-            <button className="btn btn-sm bulk-btn-error" onClick={handleBulkDelete}>
-              <Trash2 size={16} />
-              <span>Delete Selected</span>
-            </button>
-          </div>
+              <option value="">All {getFilterLabel().toLowerCase()}s</option>
+              {userType === 'college' && courses.map((course) => (
+                <option key={course.id} value={course.id.toString()}>{course.name}</option>
+              ))}
+              {userType === 'shs' && strands.map((strand) => (
+                <option key={strand.id} value={strand.id.toString()}>{strand.name}</option>
+              ))}
+              {userType === 'faculty' && departments.map((dept) => (
+                <option key={dept.id} value={dept.id.toString()}>{dept.department_name}</option>
+              ))}
+            </select>
+          )}
+
+          {(userType === 'college' || userType === 'shs') && (
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              className="form-select"
+              aria-label={`Filter by ${getYearLabel().toLowerCase()}`}
+            >
+              <option value="">All {getYearLabel().toLowerCase()}s</option>
+              {userType === 'college' && years.map((year) => (
+                <option key={year.id} value={year.id.toString()}>{year.year_name}</option>
+              ))}
+              {userType === 'shs' && grades.map((grade) => (
+                <option key={grade.id} value={grade.id.toString()}>{grade.grade_name}</option>
+              ))}
+            </select>
+          )}
+
+          {userType === 'guests' && (
+            <select
+              value={selectedPurpose}
+              onChange={(e) => setSelectedPurpose(e.target.value)}
+              className="form-select"
+              aria-label="Filter by purpose"
+            >
+              <option value="">All purposes</option>
+              <option value="Meeting">Meeting</option>
+              <option value="Interview">Interview</option>
+              <option value="Delivery">Delivery</option>
+              <option value="Consultation">Consultation</option>
+              <option value="Other">Other</option>
+            </select>
+          )}
+
+          {userType === 'guests' && (
+            <input
+              type="date"
+              value={selectedVisitDate}
+              onChange={(e) => setSelectedVisitDate(e.target.value)}
+              className="form-input"
+              aria-label="Filter by visit date"
+            />
+          )}
+
+          <button
+            onClick={clearFilters}
+            className="btn btn-ghost btn-sm data-toolbar-reset"
+            disabled={!hasActiveFilters}
+          >
+            <X size={15} />
+            <span>Reset</span>
+          </button>
         </div>
-      )}
 
-      {/* Records Count */}
-      <div className="records-info">
-        Showing {startIndex + 1} to {endIndex} of {totalCount} users
-      </div>
+        {selectedUsers.length > 0 && (
+          <div className="data-bulkbar">
+            <span className="data-bulk-count">
+              {selectedUsers.length} {selectedUsers.length === 1 ? 'user' : 'users'} selected
+            </span>
+            <div className="data-bulk-actions">
+              <button className="btn btn-sm btn-ghost" onClick={handleBulkArchive}>
+                <Archive size={15} />
+                <span>Archive</span>
+              </button>
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => setIsScheduleArchiveModalOpen(true)}
+              >
+                <Archive size={15} />
+                <span>Schedule archive</span>
+              </button>
+              <button className="btn btn-sm btn-danger-soft" onClick={handleBulkDelete}>
+                <Trash2 size={15} />
+                <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        )}
 
-      {/* Table */}
-      <div className="table-container">
-        <table className="user-table">
-          <thead>
-            <tr>
-              <th>
-                <input
-                  type="checkbox"
-                  checked={selectedUsers.length === users.length && users.length > 0}
-                  onChange={toggleSelectAll}
-                  className="checkbox"
-                />
-              </th>
-              <th>ID</th>
-              <th>Name</th>
-              <th>Email</th>
-              {(userType === 'college' || userType === 'shs') && <th>Student ID</th>}
-              {userType === 'college' && <th>Course</th>}
-              {userType === 'shs' && <th>Strand</th>}
-              {userType === 'faculty' && <th>Department</th>}
-              {(userType === 'college' || userType === 'shs') && <th>{getYearLabel()}</th>}
-              {userType === 'guests' && <th>Purpose</th>}
-              {userType === 'guests' && <th>Visit Date</th>}
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
+        <div className="data-table-scroll">
+          <table className="data-table user-table">
+            <thead>
               <tr>
-                <td colSpan={9} className="loading-cell">Loading...</td>
+                <th>
+                  <input
+                    type="checkbox"
+                    checked={selectedUsers.length === users.length && users.length > 0}
+                    onChange={toggleSelectAll}
+                    className="checkbox"
+                    aria-label="Select all users on this page"
+                  />
+                </th>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                {(userType === 'college' || userType === 'shs') && <th>Student ID</th>}
+                {userType === 'college' && <th>Course</th>}
+                {userType === 'shs' && <th>Strand</th>}
+                {userType === 'faculty' && <th>Department</th>}
+                {(userType === 'college' || userType === 'shs') && <th>{getYearLabel()}</th>}
+                {userType === 'guests' && <th>Purpose</th>}
+                {userType === 'guests' && <th>Visit date</th>}
+                <th>Actions</th>
               </tr>
-            ) : users.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="empty-cell">No users found</td>
-              </tr>
-            ) : (
-              users.map((user) => (
-                <tr key={user.id}>
-                  <td>
-                    <input
-                      type="checkbox"
-                      checked={selectedUsers.includes(user.id)}
-                      onChange={() => toggleSelectUser(user.id)}
-                      className="checkbox"
-                    />
-                  </td>
-                  <td>{user.id}</td>
-                  <td>
-                    {userType === 'moderators' && 'username' in user 
-                      ? user.username 
-                      : 'name' in user && user.name 
-                        ? user.name 
-                        : 'first_name' in user && 'last_name' in user
-                          ? `${user.first_name} ${user.last_name}`
-                          : 'N/A'}
-                  </td>
-                  <td>{'email' in user ? user.email : 'N/A'}</td>
-                  {(userType === 'college' || userType === 'shs') && <td>{'student_id' in user ? user.student_id : 'N/A'}</td>}
-                  {userType === 'college' && <td>{'course_name' in user ? user.course_name : 'N/A'}</td>}
-                  {userType === 'shs' && <td>{'strand_name' in user ? user.strand_name : 'N/A'}</td>}
-                  {userType === 'faculty' && <td>{'department_name' in user ? user.department_name : 'N/A'}</td>}
-                  {(userType === 'college' || userType === 'shs') && <td>{'year_name' in user ? user.year_name : 'grade_name' in user ? user.grade_name : 'N/A'}</td>}
-                  {userType === 'guests' && <td><span className="badge badge-secondary">{'purpose' in user ? user.purpose : 'N/A'}</span></td>}
-                  {userType === 'guests' && <td>{'created_at' in user && user.created_at ? new Date(user.created_at as string | number | Date).toLocaleDateString() : 'N/A'}</td>}
-                  <td>
-                    <div className="action-buttons">
-                      <button 
-                        className="btn-icon btn-icon-success" 
-                        title="Edit"
-                        onClick={() => handleEditUser(user)}
-                      >
-                        <Edit size={16} />
-                      </button>
-                      <button 
-                        className="btn-icon btn-icon-warning" 
-                        title="Archive"
-                        onClick={() => handleArchiveUser(user.id)}
-                      >
-                        <Archive size={16} />
-                      </button>
-                      <button 
-                        className="btn-icon btn-icon-error" 
-                        title="Delete"
-                        onClick={() => handleDeleteUser(user.id)}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </td>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={9} className="data-table-empty">Loading users…</td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="data-table-empty">No users found</td>
+                </tr>
+              ) : (
+                users.map((user) => (
+                  <tr key={user.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={selectedUsers.includes(user.id)}
+                        onChange={() => toggleSelectUser(user.id)}
+                        className="checkbox"
+                        aria-label="Select user"
+                      />
+                    </td>
+                    <td className="cell-muted cell-mono">{user.id}</td>
+                    <td className="cell-strong">
+                      {userType === 'moderators' && 'username' in user
+                        ? user.username
+                        : 'name' in user && user.name
+                          ? user.name
+                          : 'first_name' in user && 'last_name' in user
+                            ? `${user.first_name} ${user.last_name}`
+                            : 'N/A'}
+                    </td>
+                    <td className="cell-muted">{'email' in user ? user.email : 'N/A'}</td>
+                    {(userType === 'college' || userType === 'shs') && (
+                      <td className="cell-mono">{'student_id' in user ? user.student_id : 'N/A'}</td>
+                    )}
+                    {userType === 'college' && <td>{'course_name' in user ? user.course_name : 'N/A'}</td>}
+                    {userType === 'shs' && <td>{'strand_name' in user ? user.strand_name : 'N/A'}</td>}
+                    {userType === 'faculty' && <td>{'department_name' in user ? user.department_name : 'N/A'}</td>}
+                    {(userType === 'college' || userType === 'shs') && (
+                      <td>{'year_name' in user ? user.year_name : 'grade_name' in user ? user.grade_name : 'N/A'}</td>
+                    )}
+                    {userType === 'guests' && (
+                      <td><span className="badge badge-secondary">{'purpose' in user ? user.purpose : 'N/A'}</span></td>
+                    )}
+                    {userType === 'guests' && (
+                      <td className="cell-muted cell-mono">
+                        {'created_at' in user && user.created_at
+                          ? new Date(user.created_at as string | number | Date).toLocaleDateString()
+                          : 'N/A'}
+                      </td>
+                    )}
+                    <td>
+                      <div className="action-buttons">
+                        <button
+                          className="btn-icon btn-icon-success"
+                          title="Edit"
+                          aria-label="Edit user"
+                          onClick={() => handleEditUser(user)}
+                        >
+                          <Edit size={15} />
+                        </button>
+                        <button
+                          className="btn-icon btn-icon-warning"
+                          title="Archive"
+                          aria-label="Archive user"
+                          onClick={() => handleArchiveUser(user.id)}
+                        >
+                          <Archive size={15} />
+                        </button>
+                        <button
+                          className="btn-icon btn-icon-error"
+                          title="Delete"
+                          aria-label="Delete user"
+                          onClick={() => handleDeleteUser(user.id)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
-      {/* Pagination */}
-      <div className="pagination">
-        <button
-          onClick={() => goToPage(1)}
-          disabled={currentPage === 1}
-          className="btn btn-ghost btn-sm"
-        >
-          First
-        </button>
-        <button
-          onClick={() => goToPage(currentPage - 1)}
-          disabled={currentPage === 1}
-          className="btn btn-ghost btn-sm"
-        >
-          Previous
-        </button>
-        <span className="page-info">
-          Page {currentPage} of {totalPages}
-        </span>
-        <button
-          onClick={() => goToPage(currentPage + 1)}
-          disabled={currentPage === totalPages}
-          className="btn btn-ghost btn-sm"
-        >
-          Next
-        </button>
-        <button
-          onClick={() => goToPage(totalPages)}
-          disabled={currentPage === totalPages}
-          className="btn btn-ghost btn-sm"
-        >
-          Last
-        </button>
+        <div className="data-footer">
+          <span className="data-footer-info" aria-live="polite">
+            {totalCount === 0
+              ? 'No users to display'
+              : `Showing ${startIndex + 1}–${endIndex} of ${totalCount} users`}
+          </span>
+
+          {totalCount > 0 && (
+            <div className="data-pagination">
+              <button
+                onClick={() => goToPage(currentPage - 1)}
+                disabled={currentPage === 1}
+                className="btn btn-secondary btn-sm"
+              >
+                <ChevronLeft size={14} />
+                Previous
+              </button>
+              <span className="page-info">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                onClick={() => goToPage(currentPage + 1)}
+                disabled={currentPage === totalPages}
+                className="btn btn-secondary btn-sm"
+              >
+                Next
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Edit User Modal */}
@@ -1013,7 +1227,7 @@ const UserManagement = ({ userType }: UserManagementProps) => {
           setIsEditModalOpen(false);
           setEditingUser(null);
         }}
-        title="Edit User"
+        title="Edit user"
         size="md"
       >
         {editingUser && (
@@ -1187,7 +1401,7 @@ const UserManagement = ({ userType }: UserManagementProps) => {
                 Cancel
               </button>
               <button onClick={handleSaveUser} className="btn btn-primary">
-                Save Changes
+                Save changes
               </button>
             </div>
           </div>
@@ -1201,7 +1415,7 @@ const UserManagement = ({ userType }: UserManagementProps) => {
           setIsScheduleArchiveModalOpen(false);
           setArchiveDate('');
         }}
-        title="Schedule Archive"
+        title="Schedule archive"
         size="sm"
       >
         <div className="schedule-archive-form">
@@ -1263,7 +1477,7 @@ const UserManagement = ({ userType }: UserManagementProps) => {
       <Modal
         isOpen={isAddUserModalOpen}
         onClose={handleCloseAddUser}
-        title="Add New User"
+        title="Add new user"
         size="lg"
       >
         <div className="add-user-form">
@@ -1295,10 +1509,27 @@ const UserManagement = ({ userType }: UserManagementProps) => {
                     </div>
                   )}
                   
+                  {videoStream && (
+                    <div
+                      className={`camera-pose-badge ${poseMatched ? 'is-matched' : ''}`}
+                      data-pose={detectedPose}
+                      aria-live="polite"
+                    >
+                      <span className="camera-pose-dot" />
+                      <span>
+                        {poseLoadError
+                          ? 'Live pose detection unavailable'
+                          : !poseDetectorReady
+                            ? 'Loading live pose detection...'
+                            : poseHint}
+                      </span>
+                    </div>
+                  )}
+
                   {isRecording && (
                     <div className="recording-indicator">
                       <div className="recording-dot"></div>
-                      <span>Capturing... {captureCount}/{TARGET_FRAMES}</span>
+                      <span>Capturing {captureCount}/{TARGET_FRAMES} · {capturePrompt}</span>
                     </div>
                   )}
                   
@@ -1313,16 +1544,35 @@ const UserManagement = ({ userType }: UserManagementProps) => {
                     <button 
                       onClick={handleStartRecording}
                       className="btn btn-primary"
-                      disabled={!videoStream || isRecording || countdown !== null}
+                      disabled={
+                        !videoStream ||
+                        !poseDetectorReady ||
+                        Boolean(poseLoadError) ||
+                        isRecording ||
+                        countdown !== null
+                      }
                     >
                       <Video size={16} />
-                      <span>{countdown !== null ? `Starting in ${countdown}...` : 'Start Capture'}</span>
+                      <span>
+                        {!poseDetectorReady && !poseLoadError
+                          ? 'Loading live pose check...'
+                          : countdown !== null
+                            ? `Starting in ${countdown}...`
+                            : poseLoadError
+                              ? 'Pose check unavailable'
+                              : 'Start Capture'}
+                      </span>
                     </button>
                   ) : (
                     <button 
                       onClick={handleStartRecording}
                       className="btn btn-secondary"
-                      disabled={isRecording || countdown !== null}
+                      disabled={
+                        !poseDetectorReady ||
+                        Boolean(poseLoadError) ||
+                        isRecording ||
+                        countdown !== null
+                      }
                     >
                       <Video size={16} />
                       <span>Recapture</span>
@@ -1330,9 +1580,9 @@ const UserManagement = ({ userType }: UserManagementProps) => {
                   )}
                 </div>
                 <div className="camera-instructions">
-                  <p>Position your face in the center</p>
-                  <p>Ensure good lighting</p>
-                  <p>Stay still for ~5 seconds ({TARGET_FRAMES} frames)</p>
+                  <p>Position your face in the center with good lighting</p>
+                  <p>Frames are only captured while the requested pose is detected</p>
+                  <p>Capture may take longer than 3 seconds while waiting for a turn</p>
                 </div>
               </div>
             )}
@@ -1604,7 +1854,7 @@ const UserManagement = ({ userType }: UserManagementProps) => {
               className="btn btn-primary"
               disabled={loading || (userType !== 'moderators' && capturedFrames.length === 0)}
             >
-              {loading ? 'Adding...' : 'Add User'}
+              {loading ? 'Adding...' : 'Add user'}
             </button>
           </div>
         </div>

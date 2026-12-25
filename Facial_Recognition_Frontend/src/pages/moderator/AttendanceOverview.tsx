@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   Users, GraduationCap, TrendingUp, CheckCircle,
-  RefreshCw, Download, TrendingDown
+  RefreshCw, Download
 } from 'lucide-react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
@@ -109,10 +109,10 @@ const AttendanceOverview = () => {
   };
 
   const statCards = [
-    { icon: Users,         value: stats.totalUsers.toLocaleString(), label: 'Total Users',    trend: 'Students', trendDir: 'flat', className: 'stat-gold',       sparks: [3,4,2,5,3,4,5] },
-    { icon: GraduationCap, value: stats.activeCourses,               label: 'Active Courses', trend: 'Stable',   trendDir: 'flat', className: 'stat-gold-light', sparks: [4,4,4,4,4,4,4] },
-    { icon: TrendingUp,    value: stats.totalRecords.toLocaleString(),label: 'Total Records',  trend: 'All Time', trendDir: 'flat', className: 'stat-brown-mid',  sparks: [1,2,3,5,6,4,5] },
-    { icon: CheckCircle,   value: `${stats.attendanceRate}%`,         label: 'Present Today',  trend: 'Rate',     trendDir: 'flat', className: 'stat-success',    sparks: [5,5,5,4,5,5,5] },
+    { icon: Users,         value: stats.totalUsers.toLocaleString(),   label: 'Total users',    hint: 'College and SHS',    sparks: [3,4,2,5,3,4,5] },
+    { icon: GraduationCap, value: stats.activeCourses,                 label: 'Active courses', hint: 'Current catalog',   sparks: [4,4,4,4,4,4,4] },
+    { icon: TrendingUp,    value: stats.totalRecords.toLocaleString(), label: 'Total records',  hint: 'All time',          sparks: [1,2,3,5,6,4,5] },
+    { icon: CheckCircle,   value: `${stats.attendanceRate}%`,          label: 'Present today',  hint: 'Unique users today', sparks: [5,5,5,4,5,5,5] },
   ];
 
   const peakHoursBars = peakHoursData.length > 0
@@ -129,15 +129,15 @@ const AttendanceOverview = () => {
   return (
     <div className="attendance-overview">
 
-      <div className="overview-header">
-        <div className="overview-header-left">
-          <h2>Attendance Overview</h2>
-          <p>Real-time biometric tracking and historical trend analysis.</p>
+      <div className="page-header">
+        <div className="page-title-block">
+          <h2>Attendance overview</h2>
+          <p className="page-subtitle">Attendance patterns, peak hours, and daily records for College and SHS.</p>
         </div>
-        <div className="overview-actions">
+        <div className="page-header-actions">
           <button className="btn btn-secondary btn-sm" onClick={refreshData} disabled={loading}>
             <RefreshCw size={15} className={loading ? 'spinning' : ''} />
-            Refresh Data
+            Refresh data
           </button>
           <button className="btn btn-primary btn-sm" onClick={handleExportCSV} disabled={exporting}>
             <Download size={15} />
@@ -150,15 +150,11 @@ const AttendanceOverview = () => {
         {statCards.map((card, i) => {
           const Icon = card.icon;
           return (
-            <div key={i} className={`stat-card ${card.className}`}>
+            <div key={i} className={`stat-card stat-card-${i + 1}`}>
               <div className="stat-card-content">
                 <div className="stat-card-top">
                   <div className="stat-icon"><Icon /></div>
-                  <span className={`stat-trend ${card.trendDir}`}>
-                    {card.trendDir === 'up'   && <TrendingUp size={12} />}
-                    {card.trendDir === 'down' && <TrendingDown size={12} />}
-                    {card.trend}
-                  </span>
+                  <span className="stat-trend flat">{card.hint}</span>
                 </div>
                 <p className="stat-label">{card.label}</p>
                 <h3 className="stat-value">{loading ? '—' : card.value}</h3>
@@ -174,15 +170,15 @@ const AttendanceOverview = () => {
         })}
       </div>
 
-      {/* Row 1: Monthly Trends + Weekly Pattern */}
+      {/* Row 1: Monthly Trends + Weekly pattern */}
       <div className="ao-row-trends">
         <div className="ao-card">
           <div className="ao-card-body">
             <div className="ao-card-header">
-              <h3 className="ao-card-title">Monthly Attendance Trends</h3>
+              <h3 className="ao-card-title">Monthly attendance trends</h3>
               <div className="ao-card-legend">
-                <span className="ao-legend-item"><span className="ao-legend-dot" style={{ background: '#755b00' }} />Current Month</span>
-                <span className="ao-legend-item"><span className="ao-legend-dot" style={{ background: '#d0c5b2' }} />Last Month</span>
+                <span className="ao-legend-item"><span className="ao-legend-dot" style={{ background: 'var(--chart-1)' }} />Current month</span>
+                <span className="ao-legend-item"><span className="ao-legend-dot" style={{ background: 'var(--border-strong)' }} />Last month</span>
               </div>
             </div>
             {monthlyData.length === 0 ? (
@@ -195,16 +191,26 @@ const AttendanceOverview = () => {
                   <AreaChart data={monthlyData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
                     <defs>
                       <linearGradient id="gradMonthMod" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%"  stopColor="#755b00" stopOpacity={0.15} />
-                        <stop offset="95%" stopColor="#755b00" stopOpacity={0} />
+                        <stop offset="5%"  stopColor="var(--chart-1)" stopOpacity={0.2} />
+                        <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f0ece4" vertical={false} />
-                    <XAxis dataKey="month" stroke="#7e7665" style={{ fontSize: '0.75rem' }} axisLine={false} tickLine={false} />
-                    <YAxis stroke="#7e7665" style={{ fontSize: '0.75rem' }} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={{ background: '#fff', border: '1px solid #e8e8e8', borderRadius: '0.5rem', fontSize: '0.8125rem' }}
-                      labelStyle={{ color: '#1a1c1c', fontWeight: 600 }} itemStyle={{ color: '#755b00' }} />
-                    <Area type="monotone" dataKey="count" stroke="#755b00" strokeWidth={2} fill="url(#gradMonthMod)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis dataKey="month" stroke="var(--muted-foreground)" style={{ fontSize: '0.75rem' }} axisLine={false} tickLine={false} />
+                    <YAxis stroke="var(--muted-foreground)" style={{ fontSize: '0.75rem' }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={{
+                        background: 'var(--popover)',
+                        border: '1px solid var(--border)',
+                        borderRadius: '0.65rem',
+                        fontSize: '0.75rem',
+                        color: 'var(--popover-foreground)',
+                        boxShadow: 'var(--shadow-lg)',
+                      }}
+                      labelStyle={{ color: 'var(--foreground)', fontWeight: 600 }}
+                      itemStyle={{ color: 'var(--primary)' }}
+                    />
+                    <Area type="monotone" dataKey="count" stroke="var(--chart-1)" strokeWidth={2} fill="url(#gradMonthMod)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -214,26 +220,26 @@ const AttendanceOverview = () => {
 
         <div className="ao-card">
           <div className="ao-card-body" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-            <div className="ao-card-header"><h3 className="ao-card-title">Weekly Pattern</h3></div>
+            <div className="ao-card-header"><h3 className="ao-card-title">Weekly pattern</h3></div>
             <div className="ao-donut-wrap">
               <div style={{ position: 'relative', width: 192, height: 192 }}>
                 <svg width="192" height="192" viewBox="0 0 36 36" style={{ transform: 'rotate(-90deg)' }}>
-                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#eae2cd" strokeWidth="3" />
-                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#755b00" strokeWidth="3"
+                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="var(--secondary)" strokeWidth="3" />
+                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="var(--chart-1)" strokeWidth="3"
                     strokeDasharray={`${Math.min(avgPresence, 100)}, 100`} />
                 </svg>
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                  <span style={{ fontSize: '2rem', fontWeight: 800, color: '#755b00', lineHeight: 1 }}>{avgPresence}%</span>
-                  <span style={{ fontSize: '0.75rem', color: '#7e7665', marginTop: '0.25rem' }}>Present Today</span>
+                  <span style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 600, color: 'var(--foreground)', lineHeight: 1, letterSpacing: '-0.04em' }}>{avgPresence}%</span>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--muted-foreground)', marginTop: '0.25rem' }}>Present today</span>
                 </div>
               </div>
               <div className="ao-donut-legend">
                 <span className="ao-donut-legend-item">
-                  <span className="ao-donut-dot" style={{ background: '#755b00' }} />
-                  Time-In ({stats.presentToday})
+                  <span className="ao-donut-dot" style={{ background: 'var(--chart-1)' }} />
+                  Time In ({stats.presentToday})
                 </span>
                 <span className="ao-donut-legend-item">
-                  <span className="ao-donut-dot" style={{ background: '#eae2cd' }} />
+                  <span className="ao-donut-dot" style={{ background: 'var(--secondary)', border: '1px solid var(--border)' }} />
                   Absent
                 </span>
               </div>
@@ -247,12 +253,12 @@ const AttendanceOverview = () => {
         <div className="ao-card">
           <div className="ao-card-body">
             <div className="ao-card-header">
-              <h3 className="ao-card-title">Peak Attendance Heatmap</h3>
+              <h3 className="ao-card-title">Peak attendance heatmap</h3>
               <div className="ao-heatmap-legend">
                 <span>Low</span>
                 <div className="ao-heatmap-legend-bar">
-                  <div style={{ background: '#eae2cd' }} /><div style={{ background: '#e6c364', opacity: 0.6 }} />
-                  <div style={{ background: '#c9a84c' }} /><div style={{ background: '#755b00' }} />
+                  <div style={{ background: 'var(--heat-0)' }} /><div style={{ background: 'var(--heat-1)' }} />
+                  <div style={{ background: 'var(--heat-2)' }} /><div style={{ background: 'var(--heat-3)' }} />
                 </div>
                 <span>High</span>
               </div>
@@ -279,7 +285,7 @@ const AttendanceOverview = () => {
 
         <div className="ao-card">
           <div className="ao-card-body">
-            <div className="ao-card-header"><h3 className="ao-card-title">Peak Hours</h3></div>
+            <div className="ao-card-header"><h3 className="ao-card-title">Peak hours</h3></div>
             {peakHoursBars.length === 0 ? (
               <div className="ao-empty" style={{ padding: '2rem 1rem' }}>
                 <TrendingUp size={32} />
@@ -308,7 +314,7 @@ const AttendanceOverview = () => {
       {/* Top Days Table */}
       <div className="ao-card">
         <div className="ao-table-header">
-          <h3>Top 10 Peak Attendance Days</h3>
+          <h3>Top 10 peak attendance days</h3>
         </div>
         <div className="ao-table-wrap">
           {topDaysData.length === 0 ? (

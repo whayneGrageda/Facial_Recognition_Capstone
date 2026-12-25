@@ -70,7 +70,7 @@ export const FacultyUserService = {
     await FacultyUserModel.delete(id, archivedBy);
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
-      try { await FaceImageService.archiveFaceImages(fullName); } catch (error) {
+      try { await FaceImageService.archiveFaceImages(fullName, FaceImageService.getSubjectKey('faculty', existing.id)); } catch (error) {
         console.error(`Failed to archive face images for faculty ${fullName}:`, error);
       }
     }
@@ -112,7 +112,7 @@ export const FacultyUserService = {
     await FacultyUserModel.restore(id);
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
-      try { await FaceImageService.restoreFaceImages(fullName); } catch {}
+      try { await FaceImageService.restoreFaceImages(fullName, FaceImageService.getSubjectKey('faculty', existing.id)); } catch {}
     }
   },
 
@@ -126,7 +126,7 @@ export const FacultyUserService = {
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
       try {
-        await FaceImageService.deleteFaceImages(fullName);
+        await FaceImageService.deleteFaceImages(fullName, FaceImageService.getSubjectKey('faculty', existing.id));
         console.log(`Deleted face images for faculty user: ${fullName}`);
       } catch (error) {
         console.error(`Failed to delete face images for faculty user ${fullName}:`, error);
@@ -140,7 +140,7 @@ export const FacultyUserService = {
     for (const user of users) {
       if (user?.first_name && user?.last_name) {
         const fullName = `${user.first_name}${user.middle_initial ? ' ' + user.middle_initial : ''} ${user.last_name}`.trim();
-        try { await FaceImageService.archiveFaceImages(fullName); } catch {}
+        try { await FaceImageService.archiveFaceImages(fullName, FaceImageService.getSubjectKey('faculty', user.id)); } catch {}
       }
     }
   },
@@ -151,7 +151,7 @@ export const FacultyUserService = {
     for (const user of users) {
       if (user?.first_name && user?.last_name) {
         const fullName = `${user.first_name}${user.middle_initial ? ' ' + user.middle_initial : ''} ${user.last_name}`.trim();
-        try { await FaceImageService.restoreFaceImages(fullName); } catch {}
+        try { await FaceImageService.restoreFaceImages(fullName, FaceImageService.getSubjectKey('faculty', user.id)); } catch {}
       }
     }
   },
@@ -167,7 +167,7 @@ export const FacultyUserService = {
       if (user && user.first_name && user.last_name) {
         const fullName = `${user.first_name}${user.middle_initial ? ' ' + user.middle_initial : ''} ${user.last_name}`.trim();
         try {
-          await FaceImageService.deleteFaceImages(fullName);
+          await FaceImageService.deleteFaceImages(fullName, FaceImageService.getSubjectKey('faculty', user.id));
           console.log(`Deleted face images for faculty user: ${fullName}`);
         } catch (error) {
           console.error(`Failed to delete face images for faculty user ${fullName}:`, error);
@@ -183,7 +183,7 @@ export const FacultyUserService = {
     await FacultyUserModel.deactivate(id, deactivatedBy);
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
-      try { await FaceImageService.moveFaceImages(fullName, 'is_active', 'is_inactive'); } catch {}
+      try { await FaceImageService.archiveFaceImages(fullName, FaceImageService.getSubjectKey('faculty', existing.id)); } catch {}
     }
   },
 
@@ -194,7 +194,7 @@ export const FacultyUserService = {
     await FacultyUserModel.reactivate(id);
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
-      try { await FaceImageService.moveFaceImages(fullName, 'is_inactive', 'is_active'); } catch {}
+      try { await FaceImageService.restoreFaceImages(fullName, FaceImageService.getSubjectKey('faculty', existing.id)); } catch {}
     }
   },
 

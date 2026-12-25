@@ -1,135 +1,117 @@
-# Facial Recognition Logic - Standalone Python Application
+# Facial Recognition Logic — Python Service
 
-This is a standalone Python application for facial recognition attendance tracking using highly optimized multiprocessing, InsightFace (SCRFD + ArcFace) models, and FAISS indexing.
+Local, CPU-first face recognition and anti-spoofing service for FaceTrack. It opens the Time-In and Time-Out cameras, tracks up to 10 faces per camera, recognizes registered users, runs deterministic local liveness checks, and logs attendance.
 
-## Features
+## What Runs Here
 
-- **Dual Camera Support:** Handles TIME-IN and TIME-OUT physical cameras concurrently.
-- **High-Performance Architecture:** Uses Python `multiprocessing` to bypass the GIL, decoupling rendering from inference.
-- **Advanced Face Recognition:** Uses InsightFace (buffalo_sc pack) with ONNX Runtime GPU acceleration (if available).
-- **Silent Face Anti-Spoofing (Liveness):** Integrated MiniFASNetV2 to detect and block screen/photo spoofing attempts.
-- **GFPGAN Image Enhancement:** Automatically upscales blurry enrollment images for high-quality baseline encodings.
-- **Temporal Voting (IoU):** Stabilizes identity across frames using IoU tracking to prevent flickering and spoof bleed-over.
-- **FAISS Indexing:** Fast vector similarity search for large-scale databases.
-- **Automatic Logging:** Logs directly to PostgreSQL with configurable cooldowns (e.g., 5 mins).
+- `main.py` — camera capture threads + shared-memory frame transport + UI HUD
+- `recognition_worker.py` — tracking, scheduled identity/liveness checks, challenges, attendance
+- `face_recognizer_v2.py` — InsightFace `buffalo_sc` detection/embeddings, legacy + registry matching, hot reload
+- `tracker.py` — ByteTrack-style multi-object tracker with a 10-face primary capacity
+- `liveness_detector.py` — local MiniFASNetV2 multi-scale/flip anti-spoofing, fail-closed
+- `enrollment_manager.py` / `validate_enrollment.py` — enrollment quality/pose/liveness validation and template creation
+- `security_reporter.py` — local alert evidence reporting (no external AI)
+- `settings_client.py` — polls Admin → Anti-spoofing toggle/mode
+- `known_faces/` — face images and registry profiles
 
 ## Setup
 
-1. Install Python dependencies:
 ```bash
-setup.bat
+cd Facial_Recognition_Logic
+python -m pip install -r requirements.txt
 ```
 
-2. Configure environment variables in `.env`:
+Copy `.env.example` to `.env` if needed, then configure database credentials and camera settings:
+
 ```env
-TIMEIN_CAMERA_INDEX=0    # Camera index for time-in
-TIMEOUT_CAMERA_INDEX=1   # Camera index for time-out
+TIMEIN_CAMERA_INDEX=0
+TIMEOUT_CAMERA_INDEX=1
+CAMERA_WIDTH=1280
+CAMERA_HEIGHT=720
+CAMERA_FPS=30
+CAMERA_BACKEND=auto
+CAMERA_MIN_FPS=12
+AUTO_ADJUST_BRIGHTNESS=True
+AUTO_BRIGHTNESS_TARGET=140
+MAX_FACES_PER_FRAME=10
+MIN_FACE_SIZE_PX=48
+LIVENESS_THRESHOLD=0.55
+LIVENESS_SCALES=2.7
+SPOOF_INSTANT_THRESHOLD=0.20
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=facial_recognition
 DB_USER=postgres
 DB_PASSWORD=your_password
+API_BASE_URL=http://localhost:3002/api
+CAMERA_API_KEY=your_camera_key
 ```
 
-3. Download Models:
-   - The system uses InsightFace (`buffalo_sc` default). It will attempt to download automatically.
-   - `MiniFASNetV2.onnx` (Liveness) and `GFPGANv1.4.pth` (Enhancement) will be downloaded automatically to the `models/` folder on first run if missing.
+## Run
 
-## Usage
+Normally start everything from the repository root with `start_all.bat`. To run only this service:
 
-Run the application:
 ```bash
 python main.py
 ```
 
-### Controls
+Press `q` in either camera window to quit.
 
-- `q` - Quit the application
-- `r` - Reload known faces from the `known_faces/` folder
+## Camera Behavior
 
-## How It Works
+- `CAMERA_BACKEND=auto` prefers Windows Media Foundation (MSMF), then falls back to DirectShow.
+- If high resolution cannot sustain `CAMERA_MIN_FPS`, lower resolutions are probed automatically.
+- Each camera has its own capture thread, so the two feeds do not block each other.
+- Frames are auto-corrected when over/under-exposed; HUD shows `FPS`, `Cycle`, `Luma`, `Gain`, face count `/10`, and anti-spoof mode.
+- A face smaller than `MIN_FACE_SIZE_PX` is labelled `Too Far` instead of being guessed.
 
-1. **Registration Flow** (Web Application):
-   - User registers through the web interface
-   - 50 frames are captured during registration
-   - Frames are saved to `known_faces/{userId}/frame_001.jpg` through `frame_050.jpg`
-   - User data (name, student_id, etc.) is saved to the database
+## Attendance Flow
 
-2. **Recognition Flow** (Python Application):
-   - Application loads face encodings from `known_faces/` folder
-   - Two cameras run simultaneously:
-     - TIME-IN camera (green boxes) - logs 'time-in' attendance
-     - TIME-OUT camera (orange boxes) - logs 'time-out' attendance
-   - When a face is recognized:
-     - Checks 5-minute cooldown per person per attendance type
-     - Logs to database with `attendance_type` ('time-in' or 'time-out')
-     - Displays name and confidence on screen
+1. Faces are tracked at camera frame rate and detected at roughly 8–12 Hz (7 Hz under heavy load).
+2. Identity embeddings are extracted on selected keyframes; matching uses top-k similarity + margin.
+3. When anti-spoofing is ON, passive liveness must pass before an identity can log; borderline/strict scans get a turn/approach challenge.
+4. Attendance is logged only after track confirmation and dwell time, with per-subject cooldown and atomic DB checks.
+5. Alerts and attendance writes run off the inference path.
 
-3. **Web Dashboard**:
-   - Fetches attendance logs from database
-   - Displays time-in and time-out records
-   - Shows attendance analytics and reports
+## Enrollment Validation
 
-## Directory Structure
+The backend calls `validate_enrollment.py` after a new registration upload, and the live camera worker also processes the same `known_faces/incoming/` queue. A PostgreSQL claim prevents duplicate validation.
 
-```
-Facial_Recognition_Logic/
-├── main.py                 # Main application with multiprocessing dual camera support
-├── face_recognizer_v2.py   # Advanced face recognition logic (InsightFace, GFPGAN, FAISS)
-├── liveness_detector.py    # Silent Face Anti-Spoofing logic (MiniFASNetV2)
-├── database_logger.py      # PostgreSQL attendance logger
-├── config.py              # Configuration management
-├── requirements.txt       # Python dependencies
-├── setup.bat             # Setup script
-├── .env                  # Environment variables (not in git)
-├── .env.example          # Example environment variables
-├── models/               # Auto-downloaded model files
-│   ├── buffalo_sc/
-│   ├── MiniFASNetV2.onnx
-│   └── GFPGANv1.4.pth
-└── known_faces/          # Face images for recognition
-    ├── {userId}/
-    │   ├── frame_001.jpg
-    │   ├── frame_002.jpg
-    │   └── ...
-    └── ...
+Validation checks:
+
+- exactly one face per frame
+- minimum face size, blur, brightness
+- guided center/left/right pose coverage
+- passive liveness on valid frames
+- template deduplication and cross-account duplicate face rejection
+- selects 6–12 diverse templates
+
+Accepted profiles go to `known_faces/registry_active/`. Raw captured pictures are preserved under `known_faces/is_active/<Full Name>/` with a `.subject_key` marker; the recognizer skips marked folders when loading legacy data so the same person is not matched twice.
+
+Legacy folders in `known_faces/is_active` were not re-enrolled or migrated.
+
+## Anti-Spoofing Toggle
+
+Admin → Anti-spoofing controls:
+
+- master ON/OFF
+- Adaptive mode (passive liveness everywhere, challenge when borderline/strict)
+- Strict mode (challenge every attendance event)
+
+The Python service polls `GET /api/settings/anti-spoofing/camera`; pressing **A** in a camera window calls `POST /api/settings/anti-spoofing/camera/toggle`. Anti-spoofing defaults to OFF. It falls back to the last known state if the backend is temporarily unreachable. Model errors fail closed (block + alert).
+
+## Tests
+
+```bash
+python -m unittest test_recognition_pipeline.py
 ```
 
-## Database Schema
-
-The application logs to the `attendance` table:
-
-```sql
-CREATE TABLE attendance (
-    id SERIAL PRIMARY KEY,
-    user_id INTEGER,
-    user_type user_type_enum,
-    name VARCHAR,
-    timestamp TIMESTAMP,
-    status VARCHAR,
-    attendance_type VARCHAR(10) DEFAULT 'time-in'  -- 'time-in' or 'time-out'
-);
-```
+Tests cover tracker capacity/prediction, shared-memory frames, liveness fail-closed/preprocessing, pose challenge logic, enrollment profile writing, raw-image preservation, brightness gain limits, and subject key parsing.
 
 ## Troubleshooting
 
-### Camera not opening
-- Check camera indices in `.env`
-- Ensure cameras are not being used by another application
-- Try different camera indices (0, 1, 2, etc.)
-
-### No faces recognized
-- Ensure `known_faces/` folder has user images
-- Check that folder names match user identifiers (student_id, employee_id, or name)
-- Press `r` to reload faces without restarting
-
-### Database connection failed
-- Verify database credentials in `.env`
-- Ensure PostgreSQL is running
-- Check that the database exists and migrations have been run
-
-## Performance Tips
-
-- Adjust `PROCESS_EVERY_N_FRAMES` to process fewer frames (better performance, lower accuracy)
-- Reduce `CAMERA_WIDTH` and `CAMERA_HEIGHT` for faster processing
-- Adjust `SIMILARITY_THRESHOLD` if getting too many false positives/negatives
+- **Low FPS:** keep `CAMERA_BACKEND=auto`; make sure no old camera window/app is holding the camera; check startup log for selected backend/FPS.
+- **Overexposed view:** verify the real `.env` has `AUTO_ADJUST_BRIGHTNESS=True`; startup HUD should show a gain below 1.0 for bright scenes.
+- **Models missing:** InsightFace downloads `buffalo_sc` to `~/.insightface/models` on first run. `models/MiniFASNetV2.onnx` is required for anti-spoofing; missing model blocks attendance (fail-closed).
+- **Enrollment stalls:** check `enrollment_validation.log` in this folder and confirm Python can run `validate_enrollment.py`.
+- **Legacy users:** folders under `known_faces/is_active` without `.subject_key` are treated as legacy name-based identities; archive/restore still uses `is_inactive`.

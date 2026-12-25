@@ -1,4 +1,4 @@
-import { query } from '../db/index.js';
+import { query, getPool } from '../db/index.js';
 import { AttendanceEntity, CreateAttendanceRequest } from '../types/attendanceEntity.js';
 
 // Hard cap to prevent accidental full-table fetches
@@ -123,6 +123,47 @@ export const AttendanceModel = {
       data.attendance_type
     ]);
     return rows[0];
+  },
+
+  /**
+   * Atomic camera attendance insert.
+   * Serializes state checks per (user_id, user_type) and rejects duplicate
+   * consecutive states such as two time-ins without an intervening time-out.
+   */
+  createFromCamera: async (data: CreateAttendanceRequest): Promise<AttendanceEntity> => {
+    const pool = getPool();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtext($1))',
+        [`attendance:${data.user_type}:${data.user_id}`]
+      );
+      const last = await client.query(
+        `SELECT attendance_type
+         FROM attendance
+         WHERE user_id = $1 AND user_type = $2 AND DATE(timestamp) = CURRENT_DATE
+         ORDER BY timestamp DESC
+         LIMIT 1`,
+        [data.user_id, data.user_type]
+      );
+      if (last.rows[0]?.attendance_type === data.attendance_type) {
+        throw new Error(`ALREADY_${String(data.attendance_type).toUpperCase()}`);
+      }
+      const inserted = await client.query(
+        `INSERT INTO attendance (user_id, user_type, name, timestamp, attendance_type)
+         VALUES ($1, $2, $3, NOW(), $4)
+         RETURNING *`,
+        [data.user_id, data.user_type, data.name, data.attendance_type]
+      );
+      await client.query('COMMIT');
+      return inserted.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   },
 
   findById: async (id: number): Promise<AttendanceEntity | null> => {

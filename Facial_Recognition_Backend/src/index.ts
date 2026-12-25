@@ -24,6 +24,7 @@ import metadataRoutes from './routes/metadataRoutes.js';
 import faceImageRoutes from './routes/faceImageRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import securityAlertRoutes from './routes/securityAlertRoutes.js';
+import antiSpoofingSettingsRoutes from './routes/antiSpoofingSettingsRoutes.js';
 
 dotenv.config();
 
@@ -40,8 +41,8 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.use(express.json({ limit: '10mb' })); // Increased limit for face image uploads
-app.use(express.urlencoded({ limit: '10mb', extended: true }));
+app.use(express.json({ limit: '25mb' })); // Face enrollment uploads can contain up to ~30 JPEG frames
+app.use(express.urlencoded({ limit: '25mb', extended: true }));
 
 // Serve security alert images statically
 // Images are stored in Facial_Recognition_Logic/security_alerts/
@@ -117,6 +118,7 @@ const startServer = async () => {
     app.use('/api/face-images', faceImageRoutes);
     app.use('/api/notifications', notificationRoutes);
     app.use('/api/security-alerts', securityAlertRoutes);
+    app.use('/api/settings', antiSpoofingSettingsRoutes);
     
     console.log('✅ Routes initialized');
 

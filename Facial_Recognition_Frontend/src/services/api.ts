@@ -48,14 +48,14 @@ class ApiService {
   }
 
   // Generic GET request
-  async get<T>(url: string, params?: any): Promise<T> {
-    const response = await this.api.get<ApiResponse<T>>(url, { params });
+  async get<T>(url: string, params?: any, config?: any): Promise<T> {
+    const response = await this.api.get<ApiResponse<T>>(url, { ...(config || {}), params });
     return response.data.data as T;
   }
 
   // Generic POST request
-  async post<T>(url: string, data?: any): Promise<T> {
-    const response = await this.api.post<ApiResponse<T>>(url, data);
+  async post<T>(url: string, data?: any, config?: any): Promise<T> {
+    const response = await this.api.post<ApiResponse<T>>(url, data, config);
     return response.data.data as T;
   }
 

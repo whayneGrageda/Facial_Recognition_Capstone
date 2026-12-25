@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { Home, BarChart3, FileText, Users, GraduationCap, UserCheck, UserPlus, Shield, Archive, BookOpen, Building2 } from 'lucide-react';
 import DashboardLayout from '../../components/DashboardLayout';
 import Dashboard from './Dashboard';
@@ -17,8 +17,8 @@ import Archives from './Archives';
 const AdminDashboard = () => {
   const navItems = [
     { path: '/admin', label: 'Dashboard', icon: <Home size={20} />, section: 'MAIN' },
-    { path: '/admin/attendance-overview', label: 'Attendance Overview', icon: <BarChart3 size={20} />, section: 'MAIN' },
-    { path: '/admin/attendance-logs', label: 'Attendance Logs', icon: <FileText size={20} />, section: 'MAIN' },
+    { path: '/admin/attendance-overview', label: 'Attendance overview', icon: <BarChart3 size={20} />, section: 'MAIN' },
+    { path: '/admin/attendance-logs', label: 'Attendance logs', icon: <FileText size={20} />, section: 'MAIN' },
     
     { path: '/admin/college', label: 'College', icon: <Users size={20} />, section: 'GROUPS' },
     { path: '/admin/shs', label: 'SHS', icon: <GraduationCap size={20} />, section: 'GROUPS' },
@@ -48,6 +48,7 @@ const AdminDashboard = () => {
         <Route path="departments" element={<DepartmentsManagement />} />
         <Route path="moderators" element={<ModeratorsManagement />} />
         <Route path="archives" element={<Archives />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>
     </DashboardLayout>
   );

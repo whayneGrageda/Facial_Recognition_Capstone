@@ -6,6 +6,8 @@ import LandingPage from './pages/shared/LandingPage';
 import LoginPage from './pages/shared/LoginPage';
 import ForgotPasswordPage from './pages/shared/ForgotPasswordPage';
 import RegisterPage from './pages/shared/RegisterPage';
+import LegalPage from './pages/shared/LegalPage';
+import NotFoundPage from './pages/shared/NotFoundPage';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
@@ -50,6 +52,8 @@ function App() {
       } />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+      <Route path="/terms" element={<LegalPage kind="terms" />} />
 
       {/* Admin Routes */}
       <Route
@@ -91,7 +95,7 @@ function App() {
 
       {/* Default Route */}
       <Route path="/" element={getHomePage()} />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 }

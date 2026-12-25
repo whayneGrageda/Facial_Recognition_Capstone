@@ -25,6 +25,36 @@ export const recordAttendance = async (req: Request, res: Response) => {
   }
 };
 
+export const recordCameraAttendance = async (req: Request, res: Response) => {
+  try {
+    const { user_id, user_type, name, attendance_type } = req.body;
+
+    if (!user_id || !user_type || !name || !attendance_type) {
+      return sendResponse(res, API_MESSAGES.GENERAL.BAD_REQUEST);
+    }
+
+    const attendance = await AttendanceService.recordCameraAttendance({
+      user_id,
+      user_type,
+      name,
+      attendance_type,
+    });
+
+    return sendResponse(res, API_MESSAGES.ATTENDANCE.RECORD_SUCCESS, attendance);
+  } catch (error: any) {
+    const message = String(error?.message || '');
+    if (message.startsWith('ALREADY_')) {
+      return res.status(409).json({
+        status: 409,
+        message: 'Attendance state already recorded for this user today',
+        data: { reason: message },
+      });
+    }
+    console.error('Error recording camera attendance:', error);
+    return sendResponse(res, API_MESSAGES.GENERAL.INTERNAL_SERVER_ERROR);
+  }
+};
+
 export const getAttendance = async (req: Request, res: Response) => {
   try {
     const requestingUser = (req as any).user;

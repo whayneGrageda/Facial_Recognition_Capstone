@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Power, Search, RefreshCw } from 'lucide-react';
+import { Plus, Edit, Trash2, Power, Search, RefreshCw } from 'lucide-react';
 import { metadataService } from '../../services/metadataService';
 import type { Strand } from '../../types';
 import './MetadataManagement.css';
@@ -93,35 +93,41 @@ const StrandsManagement = () => {
 
   return (
     <div className="metadata-management">
-      <div className="page-title-block">
-        <h2>SHS Strands</h2>
-        <p className="page-subtitle">Manage Senior High School strands and their acronyms.</p>
-      </div>
-      <div className="management-header">
-        <div className="status-indicator">
-          <span className="status-dot"></span>
-          <span>SHS Strands Management</span>
+      <div className="page-header">
+        <div className="page-title-block">
+          <h2>SHS strands</h2>
+          <p className="page-subtitle">Manage senior high strands and their acronyms.</p>
         </div>
-        <div className="header-actions">
-          <button className="btn btn-primary btn-sm" onClick={() => { setShowModal(true); setEditingStrand(null); setFormData({ name: '', acronym: '' }); }}>
-            <Plus size={20} />
-            <span>Add Strand</span>
+        <div className="page-header-actions">
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setShowModal(true);
+              setEditingStrand(null);
+              setFormData({ name: '', acronym: '' });
+            }}
+          >
+            <Plus size={15} />
+            <span>Add strand</span>
           </button>
         </div>
       </div>
 
-      <div className="management-controls">
-        <div className="search-box">
-          <Search size={20} />
-          <input
-            type="text"
-            placeholder="Search strands..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-        <div className="control-buttons">
-          <label className="checkbox-label">
+      <div className="data-card">
+        <div className="data-toolbar">
+          <div className="data-toolbar-search">
+            <Search size={15} className="search-icon" aria-hidden="true" />
+            <input
+              type="text"
+              placeholder="Search strands"
+              aria-label="Search strands"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="form-input"
+            />
+          </div>
+
+          <label className="data-toolbar-check">
             <input
               type="checkbox"
               checked={includeInactive}
@@ -129,82 +135,98 @@ const StrandsManagement = () => {
             />
             Show inactive
           </label>
-          <button className="btn btn-ghost btn-sm" onClick={fetchStrands} disabled={loading}>
-            <RefreshCw size={16} className={loading ? 'spinning' : ''} />
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm data-toolbar-reset"
+            onClick={fetchStrands}
+            disabled={loading}
+          >
+            <RefreshCw size={15} className={loading ? 'spinning' : ''} />
             Refresh
           </button>
         </div>
-      </div>
 
-      <div className="table-container">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Strand Name</th>
-              <th>Acronym</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredStrands.length === 0 ? (
+        <div className="data-table-scroll">
+          <table className="data-table metadata-table">
+            <thead>
               <tr>
-                <td colSpan={5} className="empty-state">
-                  {loading ? 'Loading...' : 'No strands found'}
-                </td>
+                <th>ID</th>
+                <th>Strand</th>
+                <th>Acronym</th>
+                <th>Status</th>
+                <th>Actions</th>
               </tr>
-            ) : (
-              filteredStrands.map((strand) => (
-                <tr key={strand.id} className={!strand.is_active ? 'inactive-row' : ''}>
-                  <td>{strand.id}</td>
-                  <td>{strand.name}</td>
-                  <td>{strand.acronym || '-'}</td>
-                  <td>
-                    <span className={`status-badge ${strand.is_active ? 'active' : 'inactive'}`}>
-                      {strand.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="action-buttons">
-                      <button
-                        className="btn-icon btn-edit"
-                        onClick={() => handleEdit(strand)}
-                        title="Edit"
-                      >
-                        <Edit2 size={16} />
-                      </button>
-                      <button
-                        className="btn-icon btn-toggle"
-                        onClick={() => handleToggleStatus(strand.id)}
-                        title={strand.is_active ? 'Deactivate' : 'Activate'}
-                      >
-                        <Power size={16} />
-                      </button>
-                      <button
-                        className="btn-icon btn-delete"
-                        onClick={() => handleDelete(strand.id)}
-                        title="Delete"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
+            </thead>
+            <tbody>
+              {filteredStrands.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="data-table-empty">
+                    {loading ? 'Loading strands…' : 'No strands found'}
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                filteredStrands.map((strand) => (
+                  <tr key={strand.id} className={!strand.is_active ? 'inactive-row' : ''}>
+                    <td className="cell-muted cell-mono">{strand.id}</td>
+                    <td className="cell-strong">{strand.name}</td>
+                    <td className="cell-muted">{strand.acronym || '—'}</td>
+                    <td>
+                      <span className={`badge ${strand.is_active ? 'badge-success' : 'badge-secondary'}`}>
+                        {strand.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="action-buttons">
+                        <button
+                          className="btn-icon btn-edit"
+                          onClick={() => handleEdit(strand)}
+                          title="Edit"
+                          aria-label="Edit strand"
+                        >
+                          <Edit size={15} />
+                        </button>
+                        <button
+                          className="btn-icon btn-toggle"
+                          onClick={() => handleToggleStatus(strand.id)}
+                          title={strand.is_active ? 'Deactivate' : 'Activate'}
+                          aria-label={strand.is_active ? 'Deactivate strand' : 'Activate strand'}
+                        >
+                          <Power size={15} />
+                        </button>
+                        <button
+                          className="btn-icon btn-delete"
+                          onClick={() => handleDelete(strand.id)}
+                          title="Delete"
+                          aria-label="Delete strand"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="data-footer">
+          <span className="data-footer-info">
+            {loading ? 'Loading strands…' : `${filteredStrands.length} of ${strands.length} strands`}
+          </span>
+        </div>
       </div>
 
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h2>{editingStrand ? 'Edit Strand' : 'Add New Strand'}</h2>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <h2>{editingStrand ? 'Edit strand' : 'Add strand'}</h2>
             <form onSubmit={handleSubmit}>
               <div className="form-group">
-                <label>Strand Name *</label>
+                <label htmlFor="strand-name">Strand name *</label>
                 <input
+                  id="strand-name"
                   type="text"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -214,8 +236,9 @@ const StrandsManagement = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Acronym</label>
+                <label htmlFor="strand-acronym">Acronym</label>
                 <input
+                  id="strand-acronym"
                   type="text"
                   value={formData.acronym}
                   onChange={(e) => setFormData({ ...formData, acronym: e.target.value })}
@@ -227,7 +250,7 @@ const StrandsManagement = () => {
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary">
-                  {editingStrand ? 'Update' : 'Create'}
+                  {editingStrand ? 'Save changes' : 'Create strand'}
                 </button>
               </div>
             </form>

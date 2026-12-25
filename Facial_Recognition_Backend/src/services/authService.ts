@@ -690,7 +690,7 @@ This is an automated message. Please do not reply to this email.`,
         await UserModel.reactivate(user.id);
         const { FaceImageService } = await import('./faceImageService.js');
         const fullName = `${user.first_name}${user.middle_initial ? ' ' + user.middle_initial : ''} ${user.last_name}`.trim();
-        try { await FaceImageService.moveFaceImages(fullName, 'is_inactive', 'is_active'); } catch {}
+        try { await FaceImageService.restoreFaceImages(fullName, FaceImageService.getSubjectKey('college', user.id)); } catch {}
       }
     } else if (userType === 'shs') {
       const { ShsUserModel } = await import('../models/shsUserModel.js');
@@ -703,7 +703,7 @@ This is an automated message. Please do not reply to this email.`,
         await ShsUserModel.reactivate(user.id);
         const { FaceImageService } = await import('./faceImageService.js');
         const fullName = `${user.first_name}${user.middle_initial ? ' ' + user.middle_initial : ''} ${user.last_name}`.trim();
-        try { await FaceImageService.moveFaceImages(fullName, 'is_inactive', 'is_active'); } catch {}
+        try { await FaceImageService.restoreFaceImages(fullName, FaceImageService.getSubjectKey('shs', user.id)); } catch {}
       }
     } else if (userType === 'faculty') {
       const { FacultyUserModel } = await import('../models/facultyUserModel.js');
@@ -716,7 +716,7 @@ This is an automated message. Please do not reply to this email.`,
         await FacultyUserModel.reactivate(user.id);
         const { FaceImageService } = await import('./faceImageService.js');
         const fullName = `${user.first_name}${user.middle_initial ? ' ' + user.middle_initial : ''} ${user.last_name}`.trim();
-        try { await FaceImageService.moveFaceImages(fullName, 'is_inactive', 'is_active'); } catch {}
+        try { await FaceImageService.restoreFaceImages(fullName, FaceImageService.getSubjectKey('faculty', user.id)); } catch {}
       }
     }
 

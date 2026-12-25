@@ -78,7 +78,7 @@ export const SecurityAlertService = {
   notifyAdminsAndModerators: async (alert: any) => {
     // This is a placeholder - you'll need to fetch admin/moderator user IDs
     // For now, we'll just log it
-    const message = `🚨 SECURITY ALERT: ${alert.alert_type} detected on ${alert.camera_type.toUpperCase()} camera. ${alert.ai_analysis.substring(0, 100)}...`;
+    const message = `🚨 SECURITY ALERT: ${alert.alert_type} detected on ${alert.camera_type.toUpperCase()} camera. ${(alert.analysis || alert.ai_analysis || 'No analysis available').substring(0, 100)}...`;
     
     console.log(`[SECURITY ALERT] Broadcasting to admins/moderators: ${message}`);
     

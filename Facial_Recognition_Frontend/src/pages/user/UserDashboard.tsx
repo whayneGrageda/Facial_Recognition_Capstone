@@ -103,6 +103,18 @@ const UserDashboard = () => {
 
   return (
     <div className="dashboard-page user-dashboard">
+      <div className="page-header">
+        <div className="page-title-block">
+          <h2>Dashboard</h2>
+          <p className="page-subtitle">Your attendance at a glance.</p>
+        </div>
+        <div className="page-header-actions">
+          <span className="status-indicator">
+            <span className="status-dot" />
+            Profile active
+          </span>
+        </div>
+      </div>
 
       {/* ── TOP SECTION: Welcome + Today ── */}
       <div className="dashboard-top-section">
@@ -158,7 +170,7 @@ const UserDashboard = () => {
                 </div>
               </div>
               {todayAttendance.timeIn && (
-                <span className="entry-status-badge on-time">On Time</span>
+                <span className="entry-status-badge on-time">On time</span>
               )}
             </div>
 
@@ -176,7 +188,7 @@ const UserDashboard = () => {
                 </div>
               </div>
               {todayAttendance.timeOut && (
-                <span className="entry-status-badge checked-out">Checked Out</span>
+                <span className="entry-status-badge checked-out">Checked out</span>
               )}
             </div>
           </div>
@@ -254,7 +266,7 @@ const UserDashboard = () => {
                 <div className={`week-dot ${weekPresence[i] ? 'present' : 'absent'} ${i === weekDayIndex ? 'today-dot' : ''}`}>
                   {weekPresence[i] && (
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                      <path d="M2 6l3 3 5-5" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                      <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
                     </svg>
                   )}
                 </div>

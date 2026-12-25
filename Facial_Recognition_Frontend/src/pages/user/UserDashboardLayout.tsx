@@ -9,7 +9,7 @@ interface UserDashboardLayoutProps {
 const UserDashboardLayout = ({ children }: UserDashboardLayoutProps) => {
   const navItems = [
     { path: '/user/dashboard', label: 'Dashboard', icon: <Home size={20} />, section: 'MAIN' },
-    { path: '/user/attendance', label: 'Attendance History', icon: <History size={20} />, section: 'MAIN' },
+    { path: '/user/attendance', label: 'Attendance history', icon: <History size={20} />, section: 'MAIN' },
     { path: '/user/notifications', label: 'Notifications', icon: <Bell size={20} />, section: 'MAIN' },
     { path: '/user/settings', label: 'Settings', icon: <Settings size={20} />, section: 'MAIN' },
   ];

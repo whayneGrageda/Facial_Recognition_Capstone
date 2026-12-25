@@ -10,6 +10,7 @@ import {
   Platform,
   ScrollView,
   StatusBar,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
@@ -83,9 +84,11 @@ const LoginScreen = () => {
         >
           {/* ── Logo / Branding ── */}
           <View style={styles.brandSection}>
-            <View style={styles.logoCircle}>
-              <View style={styles.logoInner} />
-            </View>
+            <Image
+              source={require('../../assets/icon.png')}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
             <Text style={styles.brandTitle}>FaceTrack</Text>
             <Text style={styles.brandSubtitle}>
               Intelligent Attendance Management
@@ -193,23 +196,11 @@ const styles = StyleSheet.create({
     marginBottom: 32,
     marginTop: 16,
   },
-  logoCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: COLORS.brown,
-    borderWidth: 2,
-    borderColor: COLORS.gold,
-    alignItems: 'center',
-    justifyContent: 'center',
+  logoImage: {
+    width: 100,
+    height: 100,
+    borderRadius: 20,
     marginBottom: 12,
-  },
-  logoInner: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: COLORS.gold,
-    opacity: 0.9,
   },
   brandTitle: {
     fontSize: 32,

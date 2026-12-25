@@ -73,7 +73,7 @@ export const ShsUserService = {
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
       try {
-        await FaceImageService.archiveFaceImages(fullName);
+        await FaceImageService.archiveFaceImages(fullName, FaceImageService.getSubjectKey('shs', existing.id));
       } catch (error) {
         console.error(`Failed to archive face images for SHS user ${fullName}:`, error);
       }
@@ -119,7 +119,7 @@ export const ShsUserService = {
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
       try {
-        await FaceImageService.restoreFaceImages(fullName);
+        await FaceImageService.restoreFaceImages(fullName, FaceImageService.getSubjectKey('shs', existing.id));
       } catch (error) {
         console.error(`Failed to restore face images for SHS user ${fullName}:`, error);
       }
@@ -136,7 +136,7 @@ export const ShsUserService = {
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
       try {
-        await FaceImageService.deleteFaceImages(fullName);
+        await FaceImageService.deleteFaceImages(fullName, FaceImageService.getSubjectKey('shs', existing.id));
         console.log(`Deleted face images for SHS user: ${fullName}`);
       } catch (error) {
         console.error(`Failed to delete face images for SHS user ${fullName}:`, error);
@@ -150,7 +150,7 @@ export const ShsUserService = {
     for (const user of users) {
       if (user?.first_name && user?.last_name) {
         const fullName = `${user.first_name}${user.middle_initial ? ' ' + user.middle_initial : ''} ${user.last_name}`.trim();
-        try { await FaceImageService.archiveFaceImages(fullName); } catch {}
+        try { await FaceImageService.archiveFaceImages(fullName, FaceImageService.getSubjectKey('shs', user.id)); } catch {}
       }
     }
   },
@@ -161,7 +161,7 @@ export const ShsUserService = {
     for (const user of users) {
       if (user?.first_name && user?.last_name) {
         const fullName = `${user.first_name}${user.middle_initial ? ' ' + user.middle_initial : ''} ${user.last_name}`.trim();
-        try { await FaceImageService.restoreFaceImages(fullName); } catch {}
+        try { await FaceImageService.restoreFaceImages(fullName, FaceImageService.getSubjectKey('shs', user.id)); } catch {}
       }
     }
   },
@@ -177,7 +177,7 @@ export const ShsUserService = {
       if (user && user.first_name && user.last_name) {
         const fullName = `${user.first_name}${user.middle_initial ? ' ' + user.middle_initial : ''} ${user.last_name}`.trim();
         try {
-          await FaceImageService.deleteFaceImages(fullName);
+          await FaceImageService.deleteFaceImages(fullName, FaceImageService.getSubjectKey('shs', user.id));
           console.log(`Deleted face images for SHS user: ${fullName}`);
         } catch (error) {
           console.error(`Failed to delete face images for SHS user ${fullName}:`, error);
@@ -193,7 +193,7 @@ export const ShsUserService = {
     await ShsUserModel.deactivate(id, deactivatedBy);
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
-      try { await FaceImageService.moveFaceImages(fullName, 'is_active', 'is_inactive'); } catch {}
+      try { await FaceImageService.archiveFaceImages(fullName, FaceImageService.getSubjectKey('shs', existing.id)); } catch {}
     }
   },
 
@@ -204,7 +204,7 @@ export const ShsUserService = {
     await ShsUserModel.reactivate(id);
     if (existing.first_name && existing.last_name) {
       const fullName = `${existing.first_name}${existing.middle_initial ? ' ' + existing.middle_initial : ''} ${existing.last_name}`.trim();
-      try { await FaceImageService.moveFaceImages(fullName, 'is_inactive', 'is_active'); } catch {}
+      try { await FaceImageService.restoreFaceImages(fullName, FaceImageService.getSubjectKey('shs', existing.id)); } catch {}
     }
   },
 

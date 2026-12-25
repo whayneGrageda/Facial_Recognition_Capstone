@@ -1,15 +1,12 @@
 # Core Recognition & Image Processing
 numpy>=1.24.0
 opencv-contrib-python>=4.8.0
-onnxruntime-gpu>=1.17.0
+onnxruntime>=1.17.0
+# Optional GPU acceleration: replace onnxruntime with a CUDA-compatible onnxruntime-gpu build.
 onnx>=1.15.0
 pillow>=10.0.0
 scipy>=1.10.0
 faiss-cpu>=1.7.4
-
-# Deep Learning Framework (Required for Face Enhancement)
-torch>=2.0.0
-torchvision>=0.15.0
 
 # InsightFace (Prebuilt wheel for Python 3.9 Windows)
 https://huggingface.co/hanamizuki-ai/insightface-releases/resolve/main/insightface-0.7.3-cp39-cp39-win_amd64.whl
@@ -24,7 +21,7 @@ cython>=3.0.0
 prettytable>=3.8.0
 albumentations>=1.3.0
 
-# AI Reasoning & API (google-generativeai for SecurityAnalystAgent)
+# Local HTTP client (security alerts and settings polling)
 requests>=2.31.0
 
 # Database & System

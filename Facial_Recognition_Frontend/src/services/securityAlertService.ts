@@ -6,7 +6,10 @@ export interface SecurityAlert {
   id: number;
   alert_type: string;
   camera_type: string;
-  ai_analysis: string;
+  analysis: string | null;
+  /** Legacy alias kept for older responses. */
+  ai_analysis: string | null;
+  evidence?: any;
   image_path: string | null;
   severity: string;
   is_resolved: boolean;

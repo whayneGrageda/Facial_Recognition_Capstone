@@ -24,6 +24,20 @@ export const AttendanceService = {
     return attendance;
   },
 
+  recordCameraAttendance: async (data: CreateAttendanceRequest) => {
+    const attendance = await AttendanceModel.createFromCamera(data);
+    try {
+      await NotificationService.notifyAttendanceRecorded(
+        data.user_id,
+        data.user_type,
+        data.attendance_type
+      );
+    } catch (notifError) {
+      console.error('Failed to create notification:', notifError);
+    }
+    return attendance;
+  },
+
   getAttendance: async (limit: number, offset: number, filters?: any) => {
     const attendance = await AttendanceModel.getAll(limit, offset, filters);
     const totalCount = await AttendanceModel.getTotalCount(filters);
@@ -206,9 +220,9 @@ export const AttendanceService = {
       });
     });
 
-    // Generate AI Insights
-    const { AIInsightsService } = await import('./aiInsightsService.js');
-    const aiInsights = await AIInsightsService.generateAttendanceInsights(
+    // Generate deterministic behavioral insights (no external AI service)
+    const { AttendanceInsightsService } = await import('./aiInsightsService.js');
+    const aiInsights = await AttendanceInsightsService.generateAttendanceInsights(
       stats,
       analysisData,
       filters.start_date && filters.end_date 
@@ -231,8 +245,8 @@ export const AttendanceService = {
         { text: `Generated on: ${new Date().toLocaleString()}`, style: 'subheader' },
         { text: '\n' },
         
-        // AI Insights Section
-        { text: 'AI-POWERED INSIGHTS & RECOMMENDATIONS', style: 'sectionTitle' },
+        // Behavioral Insights Section
+        { text: 'BEHAVIORAL INSIGHTS & RECOMMENDATIONS', style: 'sectionTitle' },
         { text: '\n' },
         
         // Risk Level Badge

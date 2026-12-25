@@ -22,7 +22,7 @@ const authenticateCameraKey = (req: Request, res: Response, next: NextFunction) 
 };
 
 // Camera endpoint - requires API key in X-Camera-Key header
-router.post('/record-from-camera', authenticateCameraKey, AttendanceController.recordAttendance);
+router.post('/record-from-camera', authenticateCameraKey, AttendanceController.recordCameraAttendance);
 
 // All other routes require authentication
 router.use(authenticateJWT);

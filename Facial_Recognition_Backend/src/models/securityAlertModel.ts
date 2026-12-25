@@ -6,7 +6,9 @@ export interface SecurityAlert {
   id: number;
   alert_type: string;
   camera_type: string;
-  ai_analysis: string;
+  analysis: string | null;
+  ai_analysis: string | null;
+  evidence: any;
   image_path: string | null;
   severity: string;
   is_resolved: boolean;
@@ -19,7 +21,9 @@ export interface SecurityAlert {
 export interface CreateSecurityAlertRequest {
   alert_type: string;
   camera_type: string;
-  ai_analysis: string;
+  analysis?: string;
+  ai_analysis?: string;
+  evidence?: any;
   image_path?: string;
   severity?: string;
   metadata?: any;
@@ -30,14 +34,19 @@ export const SecurityAlertModel = {
    * Create a new security alert
    */
   create: async (data: CreateSecurityAlertRequest): Promise<SecurityAlert> => {
+    const analysis = data.analysis || data.ai_analysis || '';
+    const evidence = data.evidence ?? (data.metadata && typeof data.metadata === 'object' ? data.metadata.evidence : undefined) ?? null;
     const result = await pool.query(
-      `INSERT INTO security_alerts (alert_type, camera_type, ai_analysis, image_path, severity, metadata)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO security_alerts
+         (alert_type, camera_type, ai_analysis, analysis, evidence, image_path, severity, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING *`,
       [
         data.alert_type,
         data.camera_type,
-        data.ai_analysis,
+        analysis,
+        analysis,
+        evidence ? JSON.stringify(evidence) : null,
         data.image_path || null,
         data.severity || 'high',
         data.metadata ? JSON.stringify(data.metadata) : null

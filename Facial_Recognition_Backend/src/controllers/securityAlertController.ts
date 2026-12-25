@@ -8,19 +8,22 @@ import { API_MESSAGES } from '../constants/messages.js';
  */
 export const createAlert = async (req: Request, res: Response) => {
   try {
-    const { alert_type, camera_type, ai_analysis, image_path, severity, metadata } = req.body;
+    const { alert_type, camera_type, ai_analysis, analysis, evidence, image_path, severity, metadata } = req.body;
+    const alertAnalysis = analysis || ai_analysis;
 
-    if (!alert_type || !camera_type || !ai_analysis) {
+    if (!alert_type || !camera_type || !alertAnalysis) {
       return sendResponse(res, {
         status: 400,
-        message: 'Missing required fields: alert_type, camera_type, ai_analysis'
+        message: 'Missing required fields: alert_type, camera_type, analysis'
       });
     }
 
     const alert = await SecurityAlertService.createAlert({
       alert_type,
       camera_type,
-      ai_analysis,
+      analysis: alertAnalysis,
+      ai_analysis: alertAnalysis,
+      evidence,
       image_path,
       severity,
       metadata

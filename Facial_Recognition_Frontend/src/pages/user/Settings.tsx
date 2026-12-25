@@ -110,7 +110,7 @@ const Settings = () => {
             <User size={20} />
           </div>
           <div>
-            <h3>Personal Information</h3>
+            <h3>Personal information</h3>
             <p>Update your contact details</p>
           </div>
         </div>
@@ -118,8 +118,9 @@ const Settings = () => {
           <form className="settings-form" onSubmit={handleUpdateProfile}>
 
             <div className="settings-field">
-              <label><User size={14} /> Full Name</label>
+              <label htmlFor="settings-name"><User size={14} /> Full name</label>
               <input
+                id="settings-name"
                 className="settings-input"
                 type="text"
                 name="name"
@@ -128,38 +129,41 @@ const Settings = () => {
                 placeholder="Your full name"
                 disabled
               />
-              <p className="settings-field-hint">Contact admin to change your name</p>
+              <p className="settings-field-hint">Contact an admin to change your name.</p>
             </div>
 
             <div className="settings-field">
-              <label><Mail size={14} /> Email Address</label>
+              <label htmlFor="settings-email"><Mail size={14} /> Email address</label>
               <input
+                id="settings-email"
                 className="settings-input"
                 type="email"
                 name="email"
                 value={formData.email}
                 onChange={handleChange}
-                placeholder="your.email@example.com"
+                placeholder="you@nu-dasma.edu.ph"
                 disabled
               />
-              <p className="settings-field-hint">Contact admin to change your email</p>
+              <p className="settings-field-hint">Contact an admin to change your email.</p>
             </div>
 
             <div className="settings-field">
-              <label><Phone size={14} /> Contact Number</label>
+              <label htmlFor="settings-contact"><Phone size={14} /> Contact number</label>
               <input
+                id="settings-contact"
                 className="settings-input"
                 type="tel"
                 name="contact_number"
                 value={formData.contact_number}
                 onChange={handleChange}
-                placeholder="+63 XXX XXX XXXX"
+                placeholder="+63 917 000 0000"
+                autoComplete="tel"
               />
             </div>
 
             <button type="submit" className="btn-settings-save" disabled={loading}>
               <Save size={16} />
-              {loading ? 'Saving…' : 'Save Changes'}
+              {loading ? 'Saving…' : 'Save changes'}
             </button>
           </form>
         </div>
@@ -172,7 +176,7 @@ const Settings = () => {
             <Lock size={20} />
           </div>
           <div>
-            <h3>Change Password</h3>
+            <h3>Change password</h3>
             <p>Keep your account secure</p>
           </div>
         </div>
@@ -180,44 +184,50 @@ const Settings = () => {
           <form className="settings-form" onSubmit={handleChangePassword}>
 
             <div className="settings-field">
-              <label><Lock size={14} /> Current Password</label>
+              <label htmlFor="settings-current-password"><Lock size={14} /> Current password</label>
               <input
+                id="settings-current-password"
                 className="settings-input"
                 type="password"
                 name="currentPassword"
                 value={formData.currentPassword}
                 onChange={handleChange}
                 placeholder="Enter current password"
+                autoComplete="current-password"
               />
             </div>
 
             <div className="settings-field">
-              <label><Lock size={14} /> New Password</label>
+              <label htmlFor="settings-new-password"><Lock size={14} /> New password</label>
               <input
+                id="settings-new-password"
                 className="settings-input"
                 type="password"
                 name="newPassword"
                 value={formData.newPassword}
                 onChange={handleChange}
                 placeholder="Enter new password"
+                autoComplete="new-password"
               />
             </div>
 
             <div className="settings-field">
-              <label><Lock size={14} /> Confirm New Password</label>
+              <label htmlFor="settings-confirm-password"><Lock size={14} /> Confirm new password</label>
               <input
+                id="settings-confirm-password"
                 className="settings-input"
                 type="password"
                 name="confirmPassword"
                 value={formData.confirmPassword}
                 onChange={handleChange}
                 placeholder="Confirm new password"
+                autoComplete="new-password"
               />
             </div>
 
             <button type="submit" className="btn-settings-save" disabled={loading}>
               <Lock size={16} />
-              {loading ? 'Changing…' : 'Change Password'}
+              {loading ? 'Changing…' : 'Change password'}
             </button>
           </form>
         </div>
@@ -230,7 +240,7 @@ const Settings = () => {
             <PowerOff size={20} />
           </div>
           <div>
-            <h3>Deactivate Account</h3>
+            <h3>Deactivate account</h3>
             <p>Your face will no longer be recognized by the system</p>
           </div>
         </div>
@@ -247,19 +257,21 @@ const Settings = () => {
                 onClick={() => setShowDeactivate(true)}
               >
                 <PowerOff size={16} />
-                Deactivate My Account
+                Deactivate my account
               </button>
             </div>
           ) : (
             <form className="settings-form" onSubmit={handleDeactivateAccount}>
               <div className="settings-field">
-                <label><Lock size={14} /> Confirm with your password</label>
+                <label htmlFor="settings-deactivate-password"><Lock size={14} /> Confirm with your password</label>
                 <input
+                  id="settings-deactivate-password"
                   className="settings-input"
                   type="password"
                   value={deactivatePassword}
                   onChange={e => setDeactivatePassword(e.target.value)}
                   placeholder="Enter your current password"
+                  autoComplete="current-password"
                   autoFocus
                 />
               </div>
@@ -277,7 +289,7 @@ const Settings = () => {
                   disabled={deactivateLoading}
                 >
                   <PowerOff size={16} />
-                  {deactivateLoading ? 'Deactivating…' : 'Confirm Deactivation'}
+                  {deactivateLoading ? 'Deactivating…' : 'Confirm deactivation'}
                 </button>
               </div>
             </form>

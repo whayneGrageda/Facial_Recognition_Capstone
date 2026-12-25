@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Power, Search, RefreshCw } from 'lucide-react';
+import { Plus, Edit, Trash2, Power, Search, RefreshCw } from 'lucide-react';
 import { metadataService } from '../../services/metadataService';
 import type { Course } from '../../types';
 import './MetadataManagement.css';
@@ -92,34 +92,41 @@ const CoursesManagement = () => {
 
   return (
     <div className="metadata-management">
-      <div className="page-title-block">
-        <h2>Courses</h2>
-        <p className="page-subtitle">Manage college courses available for student enrollment.</p>
-      </div>
-      <div className="management-header">        <div className="status-indicator">
-          <span className="status-dot"></span>
-          <span>Courses Management</span>
+      <div className="page-header">
+        <div className="page-title-block">
+          <h2>Courses</h2>
+          <p className="page-subtitle">Manage college courses available for student enrollment.</p>
         </div>
-        <div className="header-actions">
-          <button className="btn btn-primary btn-sm" onClick={() => { setShowModal(true); setEditingCourse(null); setFormData({ name: '' }); }}>
-            <Plus size={20} />
-            <span>Add Course</span>
+        <div className="page-header-actions">
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setShowModal(true);
+              setEditingCourse(null);
+              setFormData({ name: '' });
+            }}
+          >
+            <Plus size={15} />
+            <span>Add course</span>
           </button>
         </div>
       </div>
 
-      <div className="management-controls">
-        <div className="search-box">
-          <Search size={20} />
-          <input
-            type="text"
-            placeholder="Search courses..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-        <div className="control-buttons">
-          <label className="checkbox-label">
+      <div className="data-card">
+        <div className="data-toolbar">
+          <div className="data-toolbar-search">
+            <Search size={15} className="search-icon" aria-hidden="true" />
+            <input
+              type="text"
+              placeholder="Search courses"
+              aria-label="Search courses"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="form-input"
+            />
+          </div>
+
+          <label className="data-toolbar-check">
             <input
               type="checkbox"
               checked={includeInactive}
@@ -127,80 +134,96 @@ const CoursesManagement = () => {
             />
             Show inactive
           </label>
-          <button className="btn btn-ghost btn-sm" onClick={fetchCourses} disabled={loading}>
-            <RefreshCw size={16} className={loading ? 'spinning' : ''} />
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm data-toolbar-reset"
+            onClick={fetchCourses}
+            disabled={loading}
+          >
+            <RefreshCw size={15} className={loading ? 'spinning' : ''} />
             Refresh
           </button>
         </div>
-      </div>
 
-      <div className="table-container">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Course Name</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredCourses.length === 0 ? (
+        <div className="data-table-scroll">
+          <table className="data-table metadata-table">
+            <thead>
               <tr>
-                <td colSpan={4} className="empty-state">
-                  {loading ? 'Loading...' : 'No courses found'}
-                </td>
+                <th>ID</th>
+                <th>Course</th>
+                <th>Status</th>
+                <th>Actions</th>
               </tr>
-            ) : (
-              filteredCourses.map((course) => (
-                <tr key={course.id} className={!course.is_active ? 'inactive-row' : ''}>
-                  <td>{course.id}</td>
-                  <td>{course.name}</td>
-                  <td>
-                    <span className={`status-badge ${course.is_active ? 'active' : 'inactive'}`}>
-                      {course.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="action-buttons">
-                      <button
-                        className="btn-icon btn-edit"
-                        onClick={() => handleEdit(course)}
-                        title="Edit"
-                      >
-                        <Edit2 size={16} />
-                      </button>
-                      <button
-                        className="btn-icon btn-toggle"
-                        onClick={() => handleToggleStatus(course.id)}
-                        title={course.is_active ? 'Deactivate' : 'Activate'}
-                      >
-                        <Power size={16} />
-                      </button>
-                      <button
-                        className="btn-icon btn-delete"
-                        onClick={() => handleDelete(course.id)}
-                        title="Delete"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
+            </thead>
+            <tbody>
+              {filteredCourses.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="data-table-empty">
+                    {loading ? 'Loading courses…' : 'No courses found'}
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                filteredCourses.map((course) => (
+                  <tr key={course.id} className={!course.is_active ? 'inactive-row' : ''}>
+                    <td className="cell-muted cell-mono">{course.id}</td>
+                    <td className="cell-strong">{course.name}</td>
+                    <td>
+                      <span className={`badge ${course.is_active ? 'badge-success' : 'badge-secondary'}`}>
+                        {course.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="action-buttons">
+                        <button
+                          className="btn-icon btn-edit"
+                          onClick={() => handleEdit(course)}
+                          title="Edit"
+                          aria-label="Edit course"
+                        >
+                          <Edit size={15} />
+                        </button>
+                        <button
+                          className="btn-icon btn-toggle"
+                          onClick={() => handleToggleStatus(course.id)}
+                          title={course.is_active ? 'Deactivate' : 'Activate'}
+                          aria-label={course.is_active ? 'Deactivate course' : 'Activate course'}
+                        >
+                          <Power size={15} />
+                        </button>
+                        <button
+                          className="btn-icon btn-delete"
+                          onClick={() => handleDelete(course.id)}
+                          title="Delete"
+                          aria-label="Delete course"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="data-footer">
+          <span className="data-footer-info">
+            {loading ? 'Loading courses…' : `${filteredCourses.length} of ${courses.length} courses`}
+          </span>
+        </div>
       </div>
 
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h2>{editingCourse ? 'Edit Course' : 'Add New Course'}</h2>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <h2>{editingCourse ? 'Edit course' : 'Add course'}</h2>
             <form onSubmit={handleSubmit}>
               <div className="form-group">
-                <label>Course Name *</label>
+                <label htmlFor="course-name">Course name *</label>
                 <input
+                  id="course-name"
                   type="text"
                   value={formData.name}
                   onChange={(e) => setFormData({ name: e.target.value })}
@@ -214,7 +237,7 @@ const CoursesManagement = () => {
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary">
-                  {editingCourse ? 'Update' : 'Create'}
+                  {editingCourse ? 'Save changes' : 'Create course'}
                 </button>
               </div>
             </form>

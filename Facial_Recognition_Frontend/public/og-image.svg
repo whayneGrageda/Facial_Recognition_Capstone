@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#f8fafc"/>
+  <rect x="64" y="64" width="72" height="72" rx="20" fill="#4f46e5"/>
+  <g fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M84 100V86h14M102 86h14v14M116 100v14h-14M102 114H88v-14"/>
+    <circle cx="100" cy="96" r="7"/>
+    <path d="M89 107c2-4.5 6-6.5 11-6.5s9 2 11 6.5"/>
+  </g>
+  <text x="156" y="112" font-family="Geist, Segoe UI, sans-serif" font-size="40" font-weight="700" fill="#0b1220">FaceTrack</text>
+  <text x="64" y="280" font-family="Geist, Segoe UI, sans-serif" font-size="86" font-weight="700" letter-spacing="-3" fill="#0b1220">Every arrival,</text>
+  <text x="64" y="372" font-family="Geist, Segoe UI, sans-serif" font-size="86" font-weight="700" letter-spacing="-3" fill="#4f46e5">accounted for.</text>
+  <text x="64" y="448" font-family="Geist, Segoe UI, sans-serif" font-size="28" fill="#475569">Smart, dual-camera attendance for NU Dasma.</text>
+  <rect x="64" y="504" width="248" height="60" rx="14" fill="#4f46e5"/>
+  <text x="188" y="542" text-anchor="middle" font-family="Geist, Segoe UI, sans-serif" font-size="22" font-weight="600" fill="#ffffff">Sign in to FaceTrack</text>
+  <g transform="translate(800 130)">
+    <rect width="336" height="372" rx="28" fill="#0b1220"/>
+    <circle cx="66" cy="86" r="34" fill="#4f46e5"/>
+    <circle cx="66" cy="76" r="11" fill="#ffffff" opacity=".9"/>
+    <path d="M48 103c4-10 10-15 18-15s14 5 18 15" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" opacity=".9"/>
+    <rect x="118" y="58" width="150" height="16" rx="8" fill="#ffffff" opacity=".9"/>
+    <rect x="118" y="86" width="104" height="12" rx="6" fill="#94a3b8"/>
+    <rect x="28" y="148" width="280" height="64" rx="16" fill="#141e36"/>
+    <circle cx="58" cy="180" r="12" fill="#34d399"/>
+    <rect x="84" y="168" width="120" height="12" rx="6" fill="#ffffff" opacity=".85"/>
+    <rect x="84" y="188" width="84" height="10" rx="5" fill="#94a3b8"/>
+    <rect x="28" y="226" width="280" height="64" rx="16" fill="#141e36"/>
+    <circle cx="58" cy="258" r="12" fill="#818cf8"/>
+    <rect x="84" y="246" width="140" height="12" rx="6" fill="#ffffff" opacity=".85"/>
+    <rect x="84" y="266" width="70" height="10" rx="5" fill="#94a3b8"/>
+    <rect x="28" y="304" width="132" height="40" rx="12" fill="#4f46e5"/>
+    <rect x="172" y="304" width="136" height="40" rx="12" fill="#1e293b"/>
+  </g>
+</svg>

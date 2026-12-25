@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { RefreshCw, RotateCcw, Trash2, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RefreshCw, RotateCcw, Trash2, Search, X } from 'lucide-react';
 import { userService } from '../../services/userService';
 import { guestService } from '../../services/guestService';
 import { moderatorService } from '../../services/moderatorService';
@@ -28,9 +28,9 @@ const Archives = () => {
   const recordsPerPage = 10;
 
   const tabs = [
-    { id: 'college' as UserType, label: 'College Users', count: 0 },
-    { id: 'shs' as UserType, label: 'SHS Users', count: 0 },
-    { id: 'faculty' as UserType, label: 'Faculty Users', count: 0 },
+    { id: 'college' as UserType, label: 'College users', count: 0 },
+    { id: 'shs' as UserType, label: 'SHS users', count: 0 },
+    { id: 'faculty' as UserType, label: 'Faculty users', count: 0 },
     { id: 'guests' as UserType, label: 'Guests', count: 0 },
     { id: 'moderators' as UserType, label: 'Moderators', count: 0 },
   ];
@@ -115,7 +115,10 @@ const Archives = () => {
   };
 
   // Pagination
-  const totalPages = Math.ceil(totalCount / recordsPerPage);
+  const totalPages = Math.max(1, Math.ceil(totalCount / recordsPerPage));
+  const startIndex = (currentPage - 1) * recordsPerPage;
+  const endIndex = Math.min(startIndex + recordsPerPage, totalCount);
+  const hasActiveFilters = Boolean(searchQuery || selectedCourse || selectedYear);
 
   const goToPage = (page: number) => {
     setCurrentPage(Math.max(1, Math.min(page, totalPages)));
@@ -226,112 +229,107 @@ const Archives = () => {
 
   return (
     <div className="archives-page">
-      {/* Page Title */}
-      <div className="page-title-block">
-        <h2>Archives</h2>
-        <p className="page-subtitle">Manage archived users — restore or permanently delete records.</p>
+      <div className="page-header">
+        <div className="page-title-block">
+          <h2>Archives</h2>
+          <p className="page-subtitle">Review archived users and choose who to restore or delete.</p>
+        </div>
+        <div className="page-header-actions">
+          <button className="btn btn-secondary btn-sm" onClick={fetchArchivedUsers}>
+            <RefreshCw size={15} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
-      {/* Header */}
-      <div className="archives-header">
-        <div className="status-indicator">
-          <span className="status-dot"></span>
-          <span>System Online</span>
-        </div>
-        <button className="btn btn-secondary btn-sm" onClick={fetchArchivedUsers}>
-          <RefreshCw size={16} />
-          <span>Refresh</span>
-        </button>
-      </div>
-
-      {/* Archives Management Card */}
-      <div className="archives-card">
-        <div className="card-header">
-          <h2>Archives Management</h2>
-        </div>
-
-        {/* Tabs */}
-        <div className="tabs-container">
-          {tabs.map(tab => (
+      <div className="data-card">
+        <div className="data-tabs" role="tablist" aria-label="Archived user groups">
+          {tabs.map((tab) => (
             <button
               key={tab.id}
-              className={`tab-button ${activeTab === tab.id ? 'active' : ''}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              className={`data-tab ${activeTab === tab.id ? 'is-active' : ''}`}
               onClick={() => setActiveTab(tab.id)}
             >
               {tab.label}
-              <span className="tab-badge">{tab.count}</span>
+              {tab.count > 0 && <span className="tab-badge">{tab.count}</span>}
             </button>
           ))}
         </div>
 
-        {/* Filters */}
-        <div className="filters-container">
-          <div className="filters-grid">
-            <div className="filter-group">
-              <label>Search</label>
-              <div className="search-input-wrapper">
-                <Search size={16} className="search-icon" />
-                <input
-                  type="text"
-                  placeholder="Search by name, email, or ID"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="form-input search-input"
-                />
-              </div>
-            </div>
-
-            {activeTab !== 'moderators' && activeTab !== 'guests' && (
-              <div className="filter-group">
-                <label>{getFilterLabel()}</label>
-                <select value={selectedCourse} onChange={(e) => setSelectedCourse(e.target.value)} className="form-select">
-                  <option value="">All {getFilterLabel()}s</option>
-                  <option value="Information Technology">Information Technology</option>
-                  <option value="Computer Science">Computer Science</option>
-                </select>
-              </div>
-            )}
-
-            {(activeTab === 'college' || activeTab === 'shs') && (
-              <div className="filter-group">
-                <label>Year</label>
-                <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)} className="form-select">
-                  <option value="">All Years</option>
-                  <option value="1st Year">1st Year</option>
-                  <option value="2nd Year">2nd Year</option>
-                  <option value="3rd Year">3rd Year</option>
-                  <option value="4th Year">4th Year</option>
-                </select>
-              </div>
-            )}
+        <div className="data-toolbar">
+          <div className="data-toolbar-search">
+            <Search size={15} className="search-icon" aria-hidden="true" />
+            <input
+              type="text"
+              placeholder="Search archived users"
+              aria-label="Search archived users"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="form-input"
+            />
           </div>
 
-          <button onClick={clearFilters} className="btn btn-ghost btn-sm clear-filters-btn">
-            <X size={16} />
-            <span>Clear Filters</span>
+          {activeTab !== 'moderators' && activeTab !== 'guests' && (
+            <select
+              value={selectedCourse}
+              onChange={(e) => setSelectedCourse(e.target.value)}
+              className="form-select"
+              aria-label={`Filter by ${getFilterLabel().toLowerCase()}`}
+            >
+              <option value="">All {getFilterLabel().toLowerCase()}s</option>
+              <option value="Information Technology">Information Technology</option>
+              <option value="Computer Science">Computer Science</option>
+            </select>
+          )}
+
+          {(activeTab === 'college' || activeTab === 'shs') && (
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              className="form-select"
+              aria-label="Filter by year"
+            >
+              <option value="">All years</option>
+              <option value="1st Year">1st Year</option>
+              <option value="2nd Year">2nd Year</option>
+              <option value="3rd Year">3rd Year</option>
+              <option value="4th Year">4th Year</option>
+            </select>
+          )}
+
+          <button
+            onClick={clearFilters}
+            className="btn btn-ghost btn-sm data-toolbar-reset"
+            disabled={!hasActiveFilters}
+          >
+            <X size={15} />
+            <span>Reset</span>
           </button>
         </div>
 
-        {/* Bulk Actions Bar */}
         {selectedUsers.length > 0 && (
-          <div className="bulk-actions-bar">
-            <span className="bulk-count">{selectedUsers.length} user(s) selected</span>
-            <div className="bulk-actions">
-              <button className="btn btn-sm bulk-btn-success" onClick={handleBulkRestore}>
-                <RotateCcw size={16} />
-                <span>Restore Selected</span>
+          <div className="data-bulkbar">
+            <span className="data-bulk-count">
+              {selectedUsers.length} {selectedUsers.length === 1 ? 'user' : 'users'} selected
+            </span>
+            <div className="data-bulk-actions">
+              <button className="btn btn-sm btn-ghost" onClick={handleBulkRestore}>
+                <RotateCcw size={15} />
+                <span>Restore</span>
               </button>
-              <button className="btn btn-sm bulk-btn-error" onClick={handleBulkDelete}>
-                <Trash2 size={16} />
-                <span>Delete Selected</span>
+              <button className="btn btn-sm btn-danger-soft" onClick={handleBulkDelete}>
+                <Trash2 size={15} />
+                <span>Delete</span>
               </button>
             </div>
           </div>
         )}
 
-        {/* Table */}
-        <div className="table-container">
-          <table className="archives-table">
+        <div className="data-table-scroll">
+          <table className="data-table archives-table">
             <thead>
               <tr>
                 <th>
@@ -340,6 +338,7 @@ const Archives = () => {
                     checked={selectedUsers.length === archivedUsers.length && archivedUsers.length > 0}
                     onChange={toggleSelectAll}
                     className="checkbox"
+                    aria-label="Select all archived users on this page"
                   />
                 </th>
                 <th>ID</th>
@@ -349,18 +348,18 @@ const Archives = () => {
                 {activeTab === 'shs' && <th>Strand</th>}
                 {activeTab === 'faculty' && <th>Department</th>}
                 {(activeTab === 'college' || activeTab === 'shs') && <th>Year</th>}
-                <th>Archived Date</th>
+                <th>Archived date</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="loading-cell">Loading...</td>
+                  <td colSpan={9} className="data-table-empty">Loading archived users…</td>
                 </tr>
               ) : archivedUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="empty-cell">No archived users found</td>
+                  <td colSpan={9} className="data-table-empty">No archived users found</td>
                 </tr>
               ) : (
                 archivedUsers.map((user) => (
@@ -371,31 +370,38 @@ const Archives = () => {
                         checked={selectedUsers.includes(user.id)}
                         onChange={() => toggleSelectUser(user.id)}
                         className="checkbox"
+                        aria-label="Select archived user"
                       />
                     </td>
-                    <td>{user.id}</td>
-                    <td>{'name' in user ? user.name : 'username' in user ? user.username : 'N/A'}</td>
-                    <td>{'email' in user ? user.email : 'N/A'}</td>
+                    <td className="cell-muted cell-mono">{user.id}</td>
+                    <td className="cell-strong">
+                      {'name' in user ? user.name : 'username' in user ? user.username : 'N/A'}
+                    </td>
+                    <td className="cell-muted">{'email' in user ? user.email : 'N/A'}</td>
                     {activeTab === 'college' && <td>{'course_name' in user ? user.course_name : 'N/A'}</td>}
                     {activeTab === 'shs' && <td>{'strand_name' in user ? user.strand_name : 'N/A'}</td>}
                     {activeTab === 'faculty' && <td>{'department_name' in user ? user.department_name : 'N/A'}</td>}
-                    {(activeTab === 'college' || activeTab === 'shs') && <td>{'year_name' in user ? user.year_name : 'grade_name' in user ? user.grade_name : 'N/A'}</td>}
-                    <td>{user.archived_date || user.archived_at || 'N/A'}</td>
+                    {(activeTab === 'college' || activeTab === 'shs') && (
+                      <td>{'year_name' in user ? user.year_name : 'grade_name' in user ? user.grade_name : 'N/A'}</td>
+                    )}
+                    <td className="cell-mono cell-muted">{user.archived_date || user.archived_at || 'N/A'}</td>
                     <td>
                       <div className="action-buttons">
-                        <button 
-                          className="btn-icon btn-icon-success" 
+                        <button
+                          className="btn-icon btn-icon-success"
                           title="Restore"
+                          aria-label="Restore archived user"
                           onClick={() => handleRestore(user.id)}
                         >
-                          <RotateCcw size={16} />
+                          <RotateCcw size={15} />
                         </button>
-                        <button 
-                          className="btn-icon btn-icon-error" 
+                        <button
+                          className="btn-icon btn-icon-error"
                           title="Delete"
+                          aria-label="Delete archived user"
                           onClick={() => handleDelete(user.id)}
                         >
-                          <Trash2 size={16} />
+                          <Trash2 size={15} />
                         </button>
                       </div>
                     </td>
@@ -406,42 +412,37 @@ const Archives = () => {
           </table>
         </div>
 
-        {/* Pagination */}
-        {totalCount > 0 && (
-          <div className="pagination">
-            <button
-              onClick={() => goToPage(1)}
-              disabled={currentPage === 1}
-              className="btn btn-ghost btn-sm"
-            >
-              First
-            </button>
-            <button
-              onClick={() => goToPage(currentPage - 1)}
-              disabled={currentPage === 1}
-              className="btn btn-ghost btn-sm"
-            >
-              Previous
-            </button>
-            <span className="page-info">
-              Page {currentPage} of {totalPages}
-            </span>
-            <button
-              onClick={() => goToPage(currentPage + 1)}
-              disabled={currentPage === totalPages}
-              className="btn btn-ghost btn-sm"
-            >
-              Next
-            </button>
-            <button
-              onClick={() => goToPage(totalPages)}
-              disabled={currentPage === totalPages}
-              className="btn btn-ghost btn-sm"
-            >
-              Last
-            </button>
-          </div>
-        )}
+        <div className="data-footer">
+          <span className="data-footer-info" aria-live="polite">
+            {totalCount === 0
+              ? 'No archived users to display'
+              : `Showing ${startIndex + 1}–${endIndex} of ${totalCount} archived users`}
+          </span>
+
+          {totalCount > 0 && (
+            <div className="data-pagination">
+              <button
+                onClick={() => goToPage(currentPage - 1)}
+                disabled={currentPage === 1}
+                className="btn btn-secondary btn-sm"
+              >
+                <ChevronLeft size={14} />
+                Previous
+              </button>
+              <span className="page-info">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                onClick={() => goToPage(currentPage + 1)}
+                disabled={currentPage === totalPages}
+                className="btn btn-secondary btn-sm"
+              >
+                Next
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

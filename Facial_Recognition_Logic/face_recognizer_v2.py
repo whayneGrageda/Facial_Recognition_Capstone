@@ -1,193 +1,100 @@
-"""Face Recognition Module v2 - InsightFace (SCRFD + ArcFace) upgrade.
+"""Face recognition engine v2 - InsightFace (SCRFD + ArcFace) with registry support.
 
-Drop-in replacement for face_recognizer.py.
-Uses InsightFace's buffalo_sc model pack for both detection and recognition.
-Includes temporal voting for identity stabilization, GPU acceleration,
-GFPGAN face enhancement for blurry enrollment images, and FAISS index for fast similarity search.
+- Legacy gallery: known_faces/is_active/<full name>/*.jpg (read-only, not migrated)
+- New gallery: known_faces/registry_active/<subject folder>/templates.npz + meta.json
+- Detection can run at reduced cadence; embeddings are extracted on demand for
+  scheduled tracks through embed_face().
+- Hot reload picks up new/archived/deleted registry profiles without restart.
 """
 
+import hashlib
+import json
 import os
 import pickle
 import time
-import numpy as np
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
 import cv2
-from typing import List, Tuple, Optional
-from collections import Counter, deque
+import numpy as np
 from insightface.app import FaceAnalysis
-
-try:
-    from liveness_detector import LivenessDetector
-    LIVENESS_IMPORTED = True
-except ImportError:
-    LIVENESS_IMPORTED = False
-    print("[v2] WARNING: liveness_detector.py not found. Liveness disabled.")
-try:
-    import faiss
-    FAISS_AVAILABLE = True
-except ImportError:
-    FAISS_AVAILABLE = False
-    print("[v2] WARNING: FAISS not installed. Install with: pip install faiss-cpu")
+from insightface.utils import face_align
 
 
-
-
-class TemporalVoter:
-    """Stabilizes identity across consecutive frames using confidence-weighted voting with IoU matching."""
-
-    def __init__(self, window: int = 10, confirm_threshold: int = 6, iou_threshold: float = 0.3):
-        # tracks: list of dicts: {'bbox': bbox, 'history': deque()}
-        self.tracks = []
-        self.window = window
-        self.threshold = confirm_threshold
-        self.iou_threshold = iou_threshold
-        self._cleanup_counter = 0
-
-    def _compute_iou(self, boxA, boxB):
-        # top, right, bottom, left
-        yA = max(boxA[0], boxB[0])
-        xA = max(boxA[3], boxB[3])
-        yB = min(boxA[2], boxB[2])
-        xB = min(boxA[1], boxB[1])
-
-        interArea = max(0, xB - xA + 1) * max(0, yB - yA + 1)
-        if interArea == 0:
-            return 0.0
-
-        boxAArea = (boxA[2] - boxA[0] + 1) * (boxA[1] - boxA[3] + 1)
-        boxBArea = (boxB[2] - boxB[0] + 1) * (boxB[1] - boxB[3] + 1)
-        
-        iou = interArea / float(boxAArea + boxBArea - interArea)
-        return iou
-
-    def vote(self, bbox: Tuple[int, int, int, int], name: str, confidence: float):
-        """Vote on identity for a face at a given location using IoU matching."""
-        now = time.time()
-        
-        # Periodic cleanup — every call, but only does work if needed
-        self._cleanup_counter += 1
-        if self._cleanup_counter % 10 == 0 or len(self.tracks) > 50:
-            self._cleanup_stale()
-
-        # Find best matching track via IoU
-        best_iou = 0.0
-        best_track_idx = -1
-        
-        for i, track in enumerate(self.tracks):
-            iou = self._compute_iou(bbox, track['bbox'])
-            if iou > best_iou:
-                best_iou = iou
-                best_track_idx = i
-
-        if best_iou > self.iou_threshold and best_track_idx != -1:
-            # Update existing track
-            self.tracks[best_track_idx]['bbox'] = bbox
-            self.tracks[best_track_idx]['history'].append((name, confidence, now))
-            track_history = self.tracks[best_track_idx]['history']
-        else:
-            # Create new track
-            history = deque(maxlen=self.window)
-            history.append((name, confidence, now))
-            self.tracks.append({'bbox': bbox, 'history': history})
-            track_history = history
-
-        # Confidence-weighted voting
-        name_scores = {}
-        for n, c, t in track_history:
-            if n not in name_scores:
-                name_scores[n] = {'total_confidence': 0.0, 'count': 0}
-            name_scores[n]['total_confidence'] += c
-            name_scores[n]['count'] += 1
-
-        if not name_scores:
-            return name, confidence, "PENDING"
-        
-        top_name = max(name_scores.items(), key=lambda x: x[1]['total_confidence'])[0]
-        top_count = name_scores[top_name]['count']
-        avg_conf = name_scores[top_name]['total_confidence'] / top_count
-
-        if top_count >= self.threshold:
-            return top_name, float(avg_conf), "CONFIRMED"
-
-        return name, confidence, "PENDING"
-
-    def _cleanup_stale(self, max_age: float = 5.0):
-        """Remove tracks that haven't been updated recently."""
-        now = time.time()
-        self.tracks = [t for t in self.tracks if t['history'] and (now - t['history'][-1][2]) <= max_age]
+@dataclass
+class MatchResult:
+    name: str
+    score: float
+    margin: float
+    second_score: float
+    subject_key: Optional[str]
+    source: str  # legacy | registry | unknown
+    identity_key: str
+    matched: bool
 
 
 class FaceRecognizer:
-    """Face recognizer using InsightFace (SCRFD detector + ArcFace/MBF recognizer).
-
-    Drop-in replacement for the original YuNet+SFace FaceRecognizer.
-    Same __init__(config) signature, same recognize_faces() return format.
-    """
+    """InsightFace detector/recognizer with combined legacy + registry matching."""
 
     def __init__(self, config):
-        """Initialize the face recognizer with InsightFace."""
         self.config = config
-        self.known_face_names = []
-        self.known_face_encodings = []
-        self.known_encodings_numpy = None
-
-        # Temporal voting for identity stabilization
-        # Reduced window for faster confirmation while maintaining accuracy
-        self.voter = TemporalVoter(window=7, confirm_threshold=4)
-
-        # FAISS index for fast similarity search
+        self.known_face_names: List[str] = []
+        self.known_face_encodings: List[np.ndarray] = []
+        self.known_encodings_numpy: Optional[np.ndarray] = None
+        self.accounts: List[Dict] = []
+        self.identity_groups: Dict[str, List[int]] = {}
+        self._identity_meta: Dict[str, Dict] = {}
         self.faiss_index = None
-        self.use_faiss = FAISS_AVAILABLE
+        self.use_faiss = False
 
-        # Pick the model variant from config, default to buffalo_sc (fastest)
         model_name = getattr(config, 'INSIGHTFACE_MODEL', 'buffalo_sc')
-
-        # Pick execution provider: GPU if available, else CPU
         providers = self._get_providers()
         print(f"[v2] Initializing InsightFace ({model_name}) with {providers[0]}...")
-
         self.app = FaceAnalysis(name=model_name, providers=providers)
-
-        # det_size controls detection resolution — higher = better small-face detection but slower
         det_size = (
             getattr(config, 'DET_SIZE_W', 640),
-            getattr(config, 'DET_SIZE_H', 640)
+            getattr(config, 'DET_SIZE_H', 640),
         )
-        self.app.prepare(ctx_id=0, det_size=det_size)
-
-        # Set detection threshold
         det_thresh = getattr(config, 'DET_THRESHOLD', 0.5)
-        for model in self.app.models:
-            if hasattr(model, 'det_thresh'):
-                model.det_thresh = det_thresh
+        self.app.prepare(ctx_id=0, det_thresh=det_thresh, det_size=det_size)
+        self.rec_model = self.app.models.get('recognition')
 
-        # Similarity threshold for matching
-        self.similarity_threshold = getattr(config, 'SIMILARITY_THRESHOLD', 0.36)
-        self.min_confidence = getattr(config, 'MIN_CONFIDENCE', 0.45)
-        self.max_faces = getattr(config, 'MAX_FACES_PER_FRAME', 4)
+        self.similarity_threshold = float(getattr(config, 'SIMILARITY_THRESHOLD', 0.36))
+        self.min_confidence = float(getattr(config, 'MIN_CONFIDENCE', 0.45))
+        self.match_margin = float(getattr(config, 'MATCH_MIN_MARGIN', 0.05))
+        self.match_top_k = max(1, int(getattr(config, 'MATCH_TOP_K', 3)))
+        self.max_faces = int(getattr(config, 'MAX_FACES_PER_FRAME', 10))
+        self.roi_enabled = bool(getattr(config, 'ROI_DETECTION_ENABLED', True))
+        self.roi_ratio = float(getattr(config, 'ROI_CROP_RATIO', 0.82))
+        self.min_face_size_px = int(getattr(config, 'MIN_FACE_SIZE_PX', 48))
 
-        # Liveness Detection
-        self.enable_liveness = getattr(config, 'ENABLE_LIVENESS', False) and LIVENESS_IMPORTED
-        self.liveness_detector = None
-        if self.enable_liveness:
-            liveness_thresh = getattr(config, 'LIVENESS_THRESHOLD', 0.7)
-            model_path = getattr(config, 'MODEL_PATH', 'models')
-            self.liveness_detector = LivenessDetector(model_dir=model_path, threshold=liveness_thresh)
-
-        # Cache file path
         cache_dir = getattr(config, 'MODEL_PATH', 'models')
         self.cache_file = os.path.join(cache_dir, 'face_encodings_cache_v2.pkl')
         self.cache_version = 'insightface_v2'
 
-        # Frame counter for tiered detection
-        self._frame_counter = 0
+        self.active_path = getattr(
+            config,
+            'KNOWN_FACES_ACTIVE_PATH',
+            os.path.join(getattr(config, 'KNOWN_FACES_PATH', 'known_faces'), 'is_active'),
+        )
+        self.registry_active_path = getattr(
+            config,
+            'REGISTRY_ACTIVE_PATH',
+            os.path.join(getattr(config, 'KNOWN_FACES_PATH', 'known_faces'), 'registry_active'),
+        )
+        self.reload_interval = float(getattr(config, 'REGISTRY_RELOAD_INTERVAL', 2.0))
 
+        self._loaded_registry_hash: str = ''
+        self._loaded_legacy_hash: str = ''
+        self._last_reload_check = 0.0
 
-
-        # Load known faces
         self.load_known_faces()
 
+    # ------------------------------------------------------------------
+    # Providers and loading
+    # ------------------------------------------------------------------
     def _get_providers(self) -> list:
-        """Detect available ONNX Runtime providers."""
         try:
             import onnxruntime
             available = onnxruntime.get_available_providers()
@@ -199,343 +106,435 @@ class FaceRecognizer:
         print("[v2] Using CPU execution")
         return ['CPUExecutionProvider']
 
-
-
-    # ---- Known face loading ----
-
     def load_known_faces(self):
-        """Load known faces from known_faces/is_active/ only.
-        
-        Only active users are recognized. Deactivated/archived users
-        are stored in known_faces/is_inactive/ and are intentionally ignored.
-        """
-        if self._load_from_cache():
+        """Load legacy gallery (cache-aware) plus new registry templates."""
+        self.known_face_names = []
+        self.known_face_encodings = []
+        self.accounts = []
+
+        loaded_legacy_from_cache = self._load_from_cache()
+        if not loaded_legacy_from_cache:
+            self._load_legacy_from_disk()
+            self._save_to_cache()
+
+        self._loaded_legacy_hash = self._compute_content_hash(self.active_path)
+        self._append_registry_templates()
+        self._loaded_registry_hash = self._compute_registry_hash()
+        self._rebuild_arrays()
+
+        legacy_people = len({a['identity_key'] for a in self.accounts if a['source'] == 'legacy'})
+        registry_people = len({a['identity_key'] for a in self.accounts if a['source'] == 'registry'})
+        print(
+            f"[v2] Loaded {len(self.known_face_encodings)} templates "
+            f"({legacy_people} legacy people, {registry_people} registered subjects)"
+        )
+
+    def _load_legacy_from_disk(self):
+        path = self.active_path
+        print(f"[v2] Loading legacy faces from {path}...")
+        if not os.path.exists(path):
+            os.makedirs(path, exist_ok=True)
             return
-
-        # Use is_active subfolder — only recognize active users
-        known_faces_path = getattr(self.config, 'KNOWN_FACES_ACTIVE_PATH',
-                                   os.path.join(getattr(self.config, 'KNOWN_FACES_PATH', 'known_faces'), 'is_active'))
-        print(f"[v2] Loading known faces from {known_faces_path}...")
-
-        if not os.path.exists(known_faces_path):
-            print(f"[v2] WARNING: Active faces directory not found: {known_faces_path}")
-            os.makedirs(known_faces_path, exist_ok=True)
-            return
-
-        for person_name in sorted(os.listdir(known_faces_path)):
-            person_dir = os.path.join(known_faces_path, person_name)
+        for person_name in sorted(os.listdir(path)):
+            person_dir = os.path.join(path, person_name)
             if not os.path.isdir(person_dir):
                 continue
-            self._load_person_images(person_dir, person_name)
-
-        self._rebuild_numpy_encodings()
-        self._save_to_cache()
-
-        unique_people = len(set(self.known_face_names))
-        print(f"[v2] Loaded {len(self.known_face_names)} encodings for {unique_people} active people")
-
-    def _load_person_images(self, person_dir: str, person_name: str):
-        """Load and encode all images for one person."""
-        count = 0
-        for filename in sorted(os.listdir(person_dir)):
-            if not filename.lower().endswith(('.jpg', '.jpeg', '.png')):
+            # New registry profiles keep a marked raw-image copy in is_active for
+            # inspection/backups; their matchable templates come from registry_active.
+            if os.path.exists(os.path.join(person_dir, '.subject_key')):
                 continue
-
-            filepath = os.path.join(person_dir, filename)
-            try:
-                img = cv2.imread(filepath)
-                if img is None:
+            count = 0
+            for filename in sorted(os.listdir(person_dir)):
+                if not filename.lower().endswith(('.jpg', '.jpeg', '.png')):
                     continue
-
-                # InsightFace detects + extracts embeddings in one call
-                faces = self.app.get(img)
-                if not faces:
-                    continue
-
-                # Use the largest face (most prominent)
-                face = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
-                embedding = face.normed_embedding
-
-                if embedding is not None:
-                    self.known_face_encodings.append(
-                        np.asarray(embedding, dtype=np.float32).reshape(-1)
+                filepath = os.path.join(person_dir, filename)
+                try:
+                    img = cv2.imread(filepath)
+                    if img is None:
+                        continue
+                    faces = self.app.get(img)
+                    if not faces:
+                        continue
+                    face = max(
+                        faces,
+                        key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]),
                     )
-                    self.known_face_names.append(person_name)
-                    count += 1
+                    embedding = face.normed_embedding
+                    if embedding is not None:
+                        self.known_face_encodings.append(
+                            np.asarray(embedding, dtype=np.float32).reshape(-1)
+                        )
+                        self.known_face_names.append(person_name)
+                        self.accounts.append({
+                            'identity_key': f'legacy:{person_name}',
+                            'display_name': person_name,
+                            'subject_key': None,
+                            'source': 'legacy',
+                            'user_type': None,
+                            'user_id': None,
+                        })
+                        count += 1
+                except Exception as exc:
+                    print(f"[v2] Error loading {filepath}: {exc}")
+            if count:
+                print(f"  Loaded {count} images for {person_name}")
 
-            except Exception as e:
-                print(f"[v2] Error loading {filepath}: {e}")
+    def _append_registry_templates(self):
+        """Load accepted subject templates generated by enrollment validation."""
+        path = self.registry_active_path
+        if not os.path.isdir(path):
+            return
+        for folder in sorted(os.listdir(path)):
+            folder_path = os.path.join(path, folder)
+            if not os.path.isdir(folder_path):
+                continue
+            npz_path = os.path.join(folder_path, 'templates.npz')
+            meta_path = os.path.join(folder_path, 'meta.json')
+            if not (os.path.exists(npz_path) and os.path.exists(meta_path)):
+                continue
+            try:
+                with open(meta_path, 'r', encoding='utf-8') as handle:
+                    meta = json.load(handle)
+                data = np.load(npz_path)
+                embeddings = np.asarray(data['embeddings'], dtype=np.float32)
+                if embeddings.ndim == 1:
+                    embeddings = embeddings.reshape(1, -1)
+                subject_key = meta.get('subject_key')
+                if not subject_key:
+                    continue
+                display_name = meta.get('full_name') or subject_key
+                for row in embeddings:
+                    norm = float(np.linalg.norm(row))
+                    if norm < 1e-6:
+                        continue
+                    self.known_face_encodings.append((row / norm).astype(np.float32))
+                    self.known_face_names.append(display_name)
+                    self.accounts.append({
+                        'identity_key': subject_key,
+                        'display_name': display_name,
+                        'subject_key': subject_key,
+                        'source': 'registry',
+                        'user_type': meta.get('user_type'),
+                        'user_id': meta.get('user_id'),
+                    })
+            except Exception as exc:
+                print(f"[v2] Failed loading registry profile {folder}: {exc}")
 
-        if count > 0:
-            print(f"  Loaded {count} images for {person_name}")
-
-    def _rebuild_numpy_encodings(self):
-        """Build stacked numpy array for vectorized cosine matching."""
+    def _rebuild_arrays(self):
         if not self.known_face_encodings:
             self.known_encodings_numpy = None
-            self.faiss_index = None
+            self.identity_groups = {}
+            self._identity_meta = {}
             return
-        self.known_encodings_numpy = np.vstack([
-            np.asarray(enc, dtype=np.float32)
-            for enc in self.known_face_encodings
-        ])
-        
-        # Build FAISS index for fast similarity search
-        if self.use_faiss:
-            self._build_faiss_index()
+        stacked = []
+        for enc in self.known_face_encodings:
+            vec = np.asarray(enc, dtype=np.float32).reshape(-1)
+            norm = float(np.linalg.norm(vec))
+            if norm > 1e-6:
+                stacked.append(vec / norm)
+            else:
+                stacked.append(vec)
+        self.known_encodings_numpy = np.vstack(stacked).astype(np.float32)
 
-    def _build_faiss_index(self):
-        """Build FAISS index from known encodings for fast similarity search.
-        
-        Uses IndexFlatIP (Inner Product) since embeddings are L2-normalized,
-        making inner product equivalent to cosine similarity.
-        """
-        if not FAISS_AVAILABLE or self.known_encodings_numpy is None:
-            self.faiss_index = None
-            return
-        
-        try:
-            # Get embedding dimension
-            d = self.known_encodings_numpy.shape[1]
-            
-            # Create FAISS index for inner product (cosine similarity for normalized vectors)
-            self.faiss_index = faiss.IndexFlatIP(d)
-            
-            # Add all known encodings to the index
-            self.faiss_index.add(self.known_encodings_numpy)
-            
-            print(f"[v2] FAISS index built with {self.faiss_index.ntotal} encodings (dimension: {d})")
-        except Exception as e:
-            print(f"[v2] FAISS index build failed: {e}. Falling back to numpy search.")
-            self.faiss_index = None
-            self.use_faiss = False
+        groups = defaultdict(list)
+        meta = {}
+        for index, account in enumerate(self.accounts):
+            key = account['identity_key']
+            groups[key].append(index)
+            if key not in meta:
+                meta[key] = account
+        self.identity_groups = dict(groups)
+        self._identity_meta = meta
 
-    # ---- Cache ----
-
+    # ------------------------------------------------------------------
+    # Cache (legacy gallery only)
+    # ------------------------------------------------------------------
     def _load_from_cache(self) -> bool:
-        """Load encodings from cache file."""
         try:
             if not os.path.exists(self.cache_file):
                 return False
-
-            with open(self.cache_file, 'rb') as f:
-                data = pickle.load(f)
-
+            with open(self.cache_file, 'rb') as handle:
+                data = pickle.load(handle)
             if data.get('version') != self.cache_version:
-                print("[v2] Cache version mismatch, rebuilding...")
                 return False
-
-            self.known_face_encodings = [
-                np.asarray(enc, dtype=np.float32)
-                for enc in data.get('encodings', [])
-            ]
-            self.known_face_names = data.get('names', [])
-
-            # Validate cache against known_faces/is_active/ directory
-            known_faces_path = getattr(self.config, 'KNOWN_FACES_ACTIVE_PATH',
-                                       os.path.join(getattr(self.config, 'KNOWN_FACES_PATH', 'known_faces'), 'is_active'))
-            if os.path.exists(known_faces_path):
-                num_folders = len([
-                    name for name in os.listdir(known_faces_path)
-                    if os.path.isdir(os.path.join(known_faces_path, name))
-                ])
-                num_cached = len(set(self.known_face_names))
-                if num_folders != num_cached:
-                    print(f"[v2] Cache mismatch: {num_folders} folders vs {num_cached} cached. Rebuilding...")
-                    return False
-                
-                # Content hash: check if any images were added/removed/modified
-                cached_hash = data.get('content_hash', '')
-                current_hash = self._compute_content_hash(known_faces_path)
-                if cached_hash and current_hash != cached_hash:
-                    print(f"[v2] Cache content changed (files added/removed/modified). Rebuilding...")
-                    return False
-
-            self._rebuild_numpy_encodings()
-            print(f"[v2] Loaded {len(self.known_face_names)} faces from cache")
+            encodings = [np.asarray(enc, dtype=np.float32) for enc in data.get('encodings', [])]
+            names = data.get('names', [])
+            if len(encodings) != len(names):
+                return False
+            current_hash = self._compute_content_hash(self.active_path)
+            cached_hash = data.get('content_hash', '')
+            if cached_hash and current_hash != cached_hash:
+                return False
+            for enc, name in zip(encodings, names):
+                self.known_face_encodings.append(enc)
+                self.known_face_names.append(name)
+                self.accounts.append({
+                    'identity_key': f'legacy:{name}',
+                    'display_name': name,
+                    'subject_key': None,
+                    'source': 'legacy',
+                    'user_type': None,
+                    'user_id': None,
+                })
+            print(f"[v2] Loaded {len(names)} legacy templates from cache")
             return True
-
-        except Exception as e:
-            print(f"[v2] Cache load failed: {e}")
-        return False
+        except Exception as exc:
+            print(f"[v2] Cache load failed: {exc}")
+            return False
 
     def _save_to_cache(self):
-        """Save encodings to cache file."""
         try:
             os.makedirs(os.path.dirname(self.cache_file) or '.', exist_ok=True)
-            
-            known_faces_path = getattr(self.config, 'KNOWN_FACES_ACTIVE_PATH',
-                                       os.path.join(getattr(self.config, 'KNOWN_FACES_PATH', 'known_faces'), 'is_active'))
-            content_hash = self._compute_content_hash(known_faces_path)
-            
             data = {
                 'version': self.cache_version,
                 'encodings': [enc.astype(np.float32) for enc in self.known_face_encodings],
-                'names': self.known_face_names,
-                'content_hash': content_hash,
+                'names': list(self.known_face_names),
+                'content_hash': self._compute_content_hash(self.active_path),
             }
-            with open(self.cache_file, 'wb') as f:
-                pickle.dump(data, f)
-            print(f"[v2] Saved cache to {self.cache_file}")
-        except Exception as e:
-            print(f"[v2] Cache save failed: {e}")
+            with open(self.cache_file, 'wb') as handle:
+                pickle.dump(data, handle)
+        except Exception as exc:
+            print(f"[v2] Cache save failed: {exc}")
 
-    def _compute_content_hash(self, known_faces_path: str) -> str:
-        """Compute a hash of all image filenames + modification times.
-        
-        This catches cases where images are added, removed, or replaced
-        without changing the folder count.
-        """
-        import hashlib
+    def _compute_content_hash(self, directory: str) -> str:
         hasher = hashlib.md5()
-        
         try:
-            for person_name in sorted(os.listdir(known_faces_path)):
-                person_dir = os.path.join(known_faces_path, person_name)
+            if not os.path.isdir(directory):
+                return ''
+            for person_name in sorted(os.listdir(directory)):
+                person_dir = os.path.join(directory, person_name)
                 if not os.path.isdir(person_dir):
+                    continue
+                if os.path.exists(os.path.join(person_dir, '.subject_key')):
                     continue
                 hasher.update(person_name.encode())
                 for fname in sorted(os.listdir(person_dir)):
                     if fname.lower().endswith(('.jpg', '.jpeg', '.png')):
                         fpath = os.path.join(person_dir, fname)
-                        mtime = os.path.getmtime(fpath)
-                        hasher.update(f"{fname}:{mtime}".encode())
+                        stat = os.stat(fpath)
+                        hasher.update(f"{fname}:{stat.st_size}:{stat.st_mtime_ns}".encode())
         except Exception:
-            return ""
-        
+            return ''
         return hasher.hexdigest()
 
-    # ---- Recognition ----
+    def _compute_registry_hash(self) -> str:
+        hasher = hashlib.md5()
+        try:
+            if not os.path.isdir(self.registry_active_path):
+                return ''
+            for folder in sorted(os.listdir(self.registry_active_path)):
+                folder_path = os.path.join(self.registry_active_path, folder)
+                if not os.path.isdir(folder_path):
+                    continue
+                hasher.update(folder.encode())
+                for fname in ('templates.npz', 'meta.json'):
+                    fpath = os.path.join(folder_path, fname)
+                    if os.path.exists(fpath):
+                        stat = os.stat(fpath)
+                        hasher.update(f"{fname}:{stat.st_size}:{stat.st_mtime_ns}".encode())
+        except Exception:
+            return ''
+        return hasher.hexdigest()
 
-    def recognize_faces(self, frame: np.ndarray) -> Tuple[
-        List[Tuple[int, int, int, int]], List[str], List[float]
-    ]:
-        """Recognize faces in a frame.
+    def maybe_reload(self, force: bool = False) -> bool:
+        """Hot-reload registry or legacy gallery if files changed."""
+        now = time.time()
+        if not force and (now - self._last_reload_check) < self.reload_interval:
+            return False
+        self._last_reload_check = now
 
-        Returns:
-            locations: List of (top, right, bottom, left) tuples
-            names: List of recognized names
-            confidences: List of confidence scores
+        legacy_hash = self._compute_content_hash(self.active_path)
+        registry_hash = self._compute_registry_hash()
+        if not force and legacy_hash == self._loaded_legacy_hash and registry_hash == self._loaded_registry_hash:
+            return False
 
-        Same return signature as the original FaceRecognizer.
-        """
-        self._frame_counter += 1
-
-        # Run InsightFace detection + embedding extraction
-        faces = self.app.get(frame)
-
-        if not faces:
-            return [], [], []
-
-        locations = []
-        names = []
-        confidences = []
-
-        # Process each detected face (limit to max_faces)
-        for face in faces[:self.max_faces]:
-            # Extract bounding box (insightface gives [x1, y1, x2, y2])
-            x1, y1, x2, y2 = face.bbox.astype(int)
-            h, w = frame.shape[:2]
-            top = max(0, int(y1))
-            right = min(w - 1, int(x2))
-            bottom = min(h - 1, int(y2))
-            left = max(0, int(x1))
-
-            # Get embedding (already normalized by InsightFace)
-            embedding = face.normed_embedding
-            if embedding is None:
-                continue
-
-            feature = np.asarray(embedding, dtype=np.float32).reshape(-1)
-
-            # Match against known faces
-            name, confidence = self._match_face(feature)
-
-            # Apply liveness detection if enabled
-            bbox = (top, right, bottom, left)
-            is_live = True
-
-            # Only run liveness if the person is recognized or if we want to run it on everyone.
-            # Running it only on recognized faces saves compute.
-            if self.enable_liveness and name != "Unknown":
-                # We need the original unresized frame here. wait, `frame` is passed to recognize_faces.
-                is_live, liveness_score = self.liveness_detector.is_live(frame, bbox)
-                if not is_live:
-                    name = "SPOOF"
-                    confidence = 1.0 - liveness_score
-
-            # Apply temporal voting for stability
-            voted_name, voted_conf, status = self.voter.vote(bbox, name, confidence)
-
-            # Use voted result if confirmed, otherwise use raw result
-            if status == "CONFIRMED":
-                name = voted_name
-                confidence = voted_conf
-
-            locations.append(bbox)
-            names.append(name)
-            confidences.append(confidence)
-
-        return locations, names, confidences
-
-    def _match_face(self, feature: np.ndarray) -> Tuple[str, float]:
-        """Match a face embedding against known faces using cosine similarity.
-        
-        Uses FAISS index if available for fast search, otherwise falls back to numpy.
-        """
-        if self.known_encodings_numpy is None or len(self.known_encodings_numpy) == 0:
-            return "Unknown", 0.0
-
-        # Use FAISS for fast search if available
-        if self.use_faiss and self.faiss_index is not None:
-            try:
-                # FAISS search (k=1 for top match)
-                feature_2d = feature.reshape(1, -1).astype(np.float32)
-                similarities, indices = self.faiss_index.search(feature_2d, k=1)
-                
-                best_idx = int(indices[0, 0])
-                best_score = float(similarities[0, 0])
-                
-                # Check thresholds
-                if best_score >= self.similarity_threshold and best_score >= self.min_confidence:
-                    return self.known_face_names[best_idx], best_score
-                
-                return "Unknown", best_score
-            except Exception as e:
-                print(f"[v2] FAISS search failed: {e}. Falling back to numpy.")
-                self.use_faiss = False
-
-        # Fallback: Vectorized cosine similarity (embeddings are already L2-normalized)
-        feature = feature.reshape(1, -1)
-        similarities = feature @ self.known_encodings_numpy.T
-
-        best_idx = np.argmax(similarities)
-        best_score = float(similarities[0, best_idx])
-
-        # Check thresholds
-        if best_score >= self.similarity_threshold and best_score >= self.min_confidence:
-            return self.known_face_names[best_idx], best_score
-
-        return "Unknown", best_score
-
-    # ---- Admin helpers ----
+        print("[v2] Gallery change detected - hot reloading...")
+        self.load_known_faces()
+        return True
 
     def reload_faces(self):
-        """Reload known faces from directory (clears cache)."""
-        self.known_face_names = []
-        self.known_face_encodings = []
-        self.known_encodings_numpy = None
-        self.faiss_index = None
-
         if os.path.exists(self.cache_file):
             try:
                 os.remove(self.cache_file)
-                print("[v2] Deleted cache file")
-            except Exception as e:
-                print(f"[v2] Failed to delete cache: {e}")
-
+            except Exception as exc:
+                print(f"[v2] Failed to delete cache: {exc}")
         self.load_known_faces()
 
+    # ------------------------------------------------------------------
+    # Detection / embedding
+    # ------------------------------------------------------------------
+    def _raw_detect(self, image: np.ndarray):
+        bboxes, kpss = self.app.det_model.detect(image, max_num=0, metric='default')
+        results = []
+        if bboxes is None or len(bboxes) == 0:
+            return results
+        for index in range(len(bboxes)):
+            row = bboxes[index]
+            kps = kpss[index] if kpss is not None else None
+            results.append({
+                'bbox': np.asarray(row[:4], dtype=np.float32),
+                'score': float(row[4]),
+                'kps': None if kps is None else np.asarray(kps, dtype=np.float32),
+            })
+        return results
+
+    @staticmethod
+    def _nms_detections(detections: List[dict], iou_threshold: float = 0.4) -> List[dict]:
+        def iou(a, b):
+            x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+            x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+            inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+            if inter <= 0:
+                return 0.0
+            aa = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+            bb = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+            denom = aa + bb - inter
+            return float(inter / denom) if denom > 0 else 0.0
+
+        ordered = sorted(detections, key=lambda d: d['score'], reverse=True)
+        kept = []
+        for det in ordered:
+            if any(iou(det['bbox'], existing['bbox']) > iou_threshold for existing in kept):
+                continue
+            kept.append(det)
+        return kept
+
+    def detect_faces(self, frame: np.ndarray) -> List[dict]:
+        """Detect faces with optional center-ROI zoom for small faces."""
+        detections = self._raw_detect(frame)
+        fh, fw = frame.shape[:2]
+        # Only run the extra center-ROI pass when there is no already-large face.
+        # This keeps normal recognition fast while still helping small/distant faces.
+        has_large_face = any(
+            min(float(det['bbox'][2] - det['bbox'][0]), float(det['bbox'][3] - det['bbox'][1])) >= 120.0
+            for det in detections
+        )
+        if (
+            self.roi_enabled
+            and not has_large_face
+            and self.roi_ratio < 0.99
+            and fw >= 480
+            and fh >= 320
+        ):
+            crop_w = int(fw * self.roi_ratio)
+            crop_h = int(fh * self.roi_ratio)
+            x0 = max(0, (fw - crop_w) // 2)
+            y0 = max(0, (fh - crop_h) // 2)
+            roi = frame[y0:y0 + crop_h, x0:x0 + crop_w]
+            roi_dets = self._raw_detect(roi)
+            for det in roi_dets:
+                det['bbox'] = det['bbox'] + np.array([x0, y0, x0, y0], dtype=np.float32)
+                if det['kps'] is not None:
+                    det['kps'] = det['kps'] + np.array([x0, y0], dtype=np.float32)
+            detections.extend(roi_dets)
+
+        detections = self._nms_detections(detections)
+        # Keep a small sorted candidate set; tracker enforces primary capacity.
+        detections.sort(key=lambda d: d['score'], reverse=True)
+        return detections[: max(self.max_faces * 2, self.max_faces)]
+
+    def embed_face(self, frame: np.ndarray, kps: np.ndarray) -> Optional[np.ndarray]:
+        """Extract a normalized embedding for a detected face keypoint set."""
+        if kps is None:
+            return None
+        try:
+            aligned = face_align.norm_crop(frame, landmark=kps, image_size=112)
+            rec_model = self.rec_model or self.app.models.get('recognition')
+            if rec_model is None:
+                return None
+            feature = rec_model.get_feat(aligned).flatten()
+            feature = np.asarray(feature, dtype=np.float32)
+            norm = float(np.linalg.norm(feature))
+            if norm < 1e-6:
+                return None
+            return feature / norm
+        except Exception as exc:
+            print(f"[v2] Embedding error: {exc}")
+            return None
+
+    # ------------------------------------------------------------------
+    # Matching
+    # ------------------------------------------------------------------
+    def match_embedding(self, feature: np.ndarray) -> MatchResult:
+        if self.known_encodings_numpy is None or not self.identity_groups or feature is None:
+            return MatchResult('Unknown', 0.0, 0.0, 0.0, None, 'unknown', '', False)
+
+        feature = np.asarray(feature, dtype=np.float32).reshape(-1)
+        norm = float(np.linalg.norm(feature))
+        if norm > 1e-6:
+            feature = feature / norm
+
+        similarities = self.known_encodings_numpy @ feature
+        identity_scores = []
+        for identity_key, indices in self.identity_groups.items():
+            values = np.sort(similarities[indices])[::-1]
+            top_values = values[: self.match_top_k]
+            score = float(np.mean(top_values))
+            identity_scores.append((identity_key, score))
+
+        identity_scores.sort(key=lambda item: item[1], reverse=True)
+        best_key, best_score = identity_scores[0]
+        second_score = identity_scores[1][1] if len(identity_scores) > 1 else 0.0
+        margin = best_score - second_score
+        meta = self._identity_meta.get(best_key, {})
+        threshold = max(self.similarity_threshold, self.min_confidence)
+        matched = bool(best_score >= threshold and (len(identity_scores) == 1 or margin >= self.match_margin))
+
+        return MatchResult(
+            name=meta.get('display_name', 'Unknown') if matched else 'Unknown',
+            score=best_score,
+            margin=margin,
+            second_score=second_score,
+            subject_key=meta.get('subject_key') if matched else None,
+            source=meta.get('source', 'unknown') if matched else 'unknown',
+            identity_key=best_key if matched else '',
+            matched=matched,
+        )
+
+    def max_similarity_excluding(self, feature: np.ndarray, exclude_identity: Optional[str] = None) -> Tuple[str, float, Optional[dict]]:
+        """Return best single-template similarity for duplicate-account checks."""
+        if self.known_encodings_numpy is None:
+            return '', 0.0, None
+        feature = np.asarray(feature, dtype=np.float32).reshape(-1)
+        norm = float(np.linalg.norm(feature))
+        if norm > 1e-6:
+            feature = feature / norm
+        similarities = self.known_encodings_numpy @ feature
+        best_key, best_score = '', -1.0
+        for identity_key, indices in self.identity_groups.items():
+            if exclude_identity and identity_key == exclude_identity:
+                continue
+            score = float(np.max(similarities[indices]))
+            if score > best_score:
+                best_key, best_score = identity_key, score
+        return best_key, best_score, self._identity_meta.get(best_key)
+
+    # ------------------------------------------------------------------
+    # Backward-compatible full-frame API
+    # ------------------------------------------------------------------
+    def recognize_faces(self, frame: np.ndarray) -> Tuple[List[Tuple[int, int, int, int]], List[str], List[float]]:
+        detections = self.detect_faces(frame)
+        locations, names, confidences = [], [], []
+        for det in detections[: self.max_faces]:
+            x1, y1, x2, y2 = det['bbox']
+            h, w = frame.shape[:2]
+            top = max(0, int(y1))
+            left = max(0, int(x1))
+            right = min(w - 1, int(x2))
+            bottom = min(h - 1, int(y2))
+            if (bottom - top) < self.min_face_size_px or (right - left) < self.min_face_size_px:
+                locations.append((top, right, bottom, left))
+                names.append('Too Far')
+                confidences.append(0.0)
+                continue
+            feature = self.embed_face(frame, det['kps'])
+            match = self.match_embedding(feature) if feature is not None else MatchResult(
+                'Unknown', 0.0, 0.0, 0.0, None, 'unknown', '', False
+            )
+            locations.append((top, right, bottom, left))
+            names.append(match.name)
+            confidences.append(match.score)
+        return locations, names, confidences
+
     def get_known_faces_count(self) -> int:
-        """Get the number of unique known people."""
-        return len(set(self.known_face_names))
+        return len(self.identity_groups)

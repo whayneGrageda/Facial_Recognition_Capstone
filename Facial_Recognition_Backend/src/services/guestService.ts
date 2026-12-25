@@ -41,7 +41,7 @@ export const GuestService = {
     // Delete face images if guest has a name
     if (existing.name) {
       try {
-        await FaceImageService.deleteFaceImages(existing.name);
+        await FaceImageService.deleteFaceImages(existing.name, FaceImageService.getSubjectKey('guest', existing.id));
         console.log(`Deleted face images for guest: ${existing.name}`);
       } catch (error) {
         console.error(`Failed to delete face images for guest ${existing.name}:`, error);
@@ -87,7 +87,7 @@ export const GuestService = {
     // Delete face images if guest has a name
     if (existing.name) {
       try {
-        await FaceImageService.deleteFaceImages(existing.name);
+        await FaceImageService.deleteFaceImages(existing.name, FaceImageService.getSubjectKey('guest', existing.id));
         console.log(`Deleted face images for guest: ${existing.name}`);
       } catch (error) {
         console.error(`Failed to delete face images for guest ${existing.name}:`, error);
@@ -113,7 +113,7 @@ export const GuestService = {
     for (const guest of guests) {
       if (guest && guest.name) {
         try {
-          await FaceImageService.deleteFaceImages(guest.name);
+          await FaceImageService.deleteFaceImages(guest.name, FaceImageService.getSubjectKey('guest', guest.id));
           console.log(`Deleted face images for guest: ${guest.name}`);
         } catch (error) {
           console.error(`Failed to delete face images for guest ${guest.name}:`, error);
