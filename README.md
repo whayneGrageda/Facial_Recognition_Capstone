@@ -8,7 +8,7 @@ FaceTrack is a dual-camera attendance system with a React dashboard, Node.js/Typ
 - **CPU-first real-time pipeline:** 1280×720 capture target, automatic OpenCV camera backend selection (Media Foundation/MSMF preferred on Windows), per-camera capture threads, ByteTrack-style tracking, scheduled detection, up to **10 active faces per camera**, and overflow warnings.
 - **Recognition:** InsightFace `buffalo_sc` (SCRFD detector + MobileFaceNet/ArcFace embeddings), ROI detection for small faces, minimum face-size enforcement, top-k similarity with identity margin, and track-level confirmation.
 - **New enrollment system:** guided 30-frame capture with live left/right/center pose detection, server-side quality/liveness/pose checks, duplicate-account rejection, 6–12 compact templates, and hot reload.
-- **Anti-spoofing:** deterministic local MiniFASNetV2 multi-scale/flip liveness checks, temporal gating, randomized turn/approach challenges, fail-closed model errors, local evidence alerts, and a keyboard **A** key toggle in each camera window (default OFF).
+- **Anti-spoofing:** deterministic local MiniFASNetV2 liveness checks (2.7x crop scale + flip TTA), temporal gating, randomized turn/approach challenges, fail-closed model errors, local evidence alerts, and a keyboard **A** key toggle in each camera window (default OFF).
 - **No Gemini dependency:** security alerts and PDF behavioral insights are generated locally from measured data.
 - **Legacy gallery preserved:** existing enrollment images in `known_faces/is_active` and `is_inactive` remain usable without re-enrollment.
 - **Atomic attendance logging:** camera attendance checks and writes are serialized per user/date to prevent duplicate Time-In/Time-Out races.
@@ -72,7 +72,6 @@ MIN_FACE_SIZE_PX=48
 LIVENESS_THRESHOLD=0.55
 LIVENESS_SCALES=2.7
 SPOOF_INSTANT_THRESHOLD=0.20
-SPOOF_INSTANT_THRESHOLD=0.35
 SPOOF_BLOCK_DURATION=10.0
 
 DB_HOST=localhost
@@ -150,7 +149,7 @@ python main.py
    - Open `http://localhost:5173`.
    - Sign in as admin.
 
-3. **Camera anti-spoofing button**
+3. **Camera anti-spoofing key**
    - Press **A** in either the Time-In or Time-Out camera window to toggle anti-spoofing.
    - Pressing **A** toggles the shared backend setting for both cameras and is audited as `Camera window`. Anti-spoofing defaults to OFF; press A to enable it.
    - The HUD shows the current mode (Adaptive/Strict); the camera view updates within about 1?2 seconds.
@@ -226,6 +225,42 @@ The backend Jest suite has older legacy test cases with known pre-existing setup
 cd Facial_Recognition_Backend
 npx jest src/__tests__/services/aiInsightsService.test.ts --runInBand
 ```
+
+## Reproducible Evaluation and Benchmarking
+
+No accuracy percentage should be reported without running an evaluation on your own labeled data.
+
+Recognition dataset layout:
+
+```text
+eval_data/
+  enroll/<identity>/*.jpg
+  test/<identity>/*.jpg
+  unknown/*.jpg
+```
+
+Run threshold comparison:
+
+```bash
+cd Facial_Recognition_Logic
+python evaluate_recognition.py recognition --dataset ../eval_data --thresholds 0.38,0.42,0.46 --json ../reports/recognition.json
+```
+
+Compare liveness aggregation methods on live vs attack images:
+
+```bash
+python evaluate_recognition.py liveness --live-dir ../eval_data/live --spoof-dir ../eval_data/spoof --aggregates max,mean,median --json ../reports/liveness.json
+```
+
+Benchmark the real worker with synthetic frames (no attendance writes, no camera):
+
+```bash
+python benchmark_pipeline.py --faces 1 --seconds 5
+python benchmark_pipeline.py --faces 10 --seconds 5
+python benchmark_pipeline.py --faces 10 --liveness --seconds 5
+```
+
+Keep enrollment, calibration, and held-out test captures in separate sessions. Benchmark output reports cycles/latency, active tracks, and statuses; it is not an accuracy score.
 
 ## Troubleshooting
 

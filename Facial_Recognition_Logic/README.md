@@ -8,10 +8,10 @@ Local, CPU-first face recognition and anti-spoofing service for FaceTrack. It op
 - `recognition_worker.py` — tracking, scheduled identity/liveness checks, challenges, attendance
 - `face_recognizer_v2.py` — InsightFace `buffalo_sc` detection/embeddings, legacy + registry matching, hot reload
 - `tracker.py` — ByteTrack-style multi-object tracker with a 10-face primary capacity
-- `liveness_detector.py` — local MiniFASNetV2 multi-scale/flip anti-spoofing, fail-closed
+- `liveness_detector.py` — local MiniFASNetV2 anti-spoofing (2.7x crop + flip TTA), fail-closed
 - `enrollment_manager.py` / `validate_enrollment.py` — enrollment quality/pose/liveness validation and template creation
 - `security_reporter.py` — local alert evidence reporting (no external AI)
-- `settings_client.py` — polls Admin → Anti-spoofing toggle/mode
+- `settings_client.py` ? polls the shared camera-window anti-spoofing toggle/mode
 - `known_faces/` — face images and registry profiles
 
 ## Setup
@@ -92,8 +92,7 @@ Legacy folders in `known_faces/is_active` were not re-enrolled or migrated.
 
 ## Anti-Spoofing Toggle
 
-Admin → Anti-spoofing controls:
-
+Pressing **A** in either camera window controls:
 - master ON/OFF
 - Adaptive mode (passive liveness everywhere, challenge when borderline/strict)
 - Strict mode (challenge every attendance event)
@@ -107,6 +106,25 @@ python -m unittest test_recognition_pipeline.py
 ```
 
 Tests cover tracker capacity/prediction, shared-memory frames, liveness fail-closed/preprocessing, pose challenge logic, enrollment profile writing, raw-image preservation, brightness gain limits, and subject key parsing.
+
+## Evaluation and CPU Benchmark
+
+Accuracy and spoof-rejection percentages must be measured on a labeled dataset; do not use subjective estimates as accuracy.
+
+```bash
+# Recognition: dataset/enroll/<identity>/, dataset/test/<identity>/, optional dataset/unknown/
+python evaluate_recognition.py recognition --dataset ../eval_data --thresholds 0.38,0.42,0.46 --json ../reports/recognition.json
+
+# Liveness aggregation comparison: live/ and spoof/ image folders
+python evaluate_recognition.py liveness --live-dir ../eval_data/live --spoof-dir ../eval_data/spoof --aggregates max,mean,median --json ../reports/liveness.json
+
+# Synthetic worker benchmark (no camera/attendance writes)
+python benchmark_pipeline.py --faces 1 --seconds 5
+python benchmark_pipeline.py --faces 10 --seconds 5
+python benchmark_pipeline.py --faces 10 --liveness --seconds 5
+```
+
+`LIVENESS_AGGREGATE` supports `max`, `mean`, or `median`; the current default is `max`. Evaluate live and attack acceptance before changing it.
 
 ## Troubleshooting
 

@@ -15,13 +15,31 @@ import cv2
 import numpy as np
 
 
+def aggregate_scores(scores: List[float], method: str = 'max') -> float:
+    """Aggregate augmented-view liveness probabilities."""
+    if not scores:
+        return 0.0
+    if method == 'mean':
+        return float(np.mean(scores))
+    if method == 'median':
+        return float(np.median(scores))
+    return float(np.max(scores))
+
+
 class LivenessDetector:
     """Passive multi-crop / flip test-time-augmented MiniFASNet detector."""
 
-    def __init__(self, model_dir: str = 'models', threshold: float = 0.7, scales: Optional[List[float]] = None):
+    def __init__(
+        self,
+        model_dir: str = 'models',
+        threshold: float = 0.7,
+        scales: Optional[List[float]] = None,
+        aggregate: str = 'max',
+    ):
         self.model_dir = model_dir
         self.threshold = float(threshold)
         self.scales = list(scales) if scales else [2.7]
+        self.aggregate = aggregate if aggregate in ('max', 'mean', 'median') else 'max'
         self.model_path = os.path.join(model_dir, 'MiniFASNetV2.onnx')
         self.session = None
         self.is_ready = False
@@ -164,16 +182,19 @@ class LivenessDetector:
                     'scores': [],
                 }
 
-            # MiniFASNetV2 is trained around the 2.7x crop scale. For the flip pair,
-            # use the best orientation: some genuine faces/lighting are unstable
-            # under mirroring, while both views of a screen/print remain low.
-            best_score = float(max(scores))
+            # MiniFASNetV2 is trained around the 2.7x crop scale. The aggregation
+            # method is configurable for calibration ('max' default, or mean/median).
+            # A single view can be unstable for genuine faces; both views of a
+            # screen/print should remain low. Evaluate on attack data before changing.
+            score = aggregate_scores(scores, self.aggregate)
             return {
-                'live': best_score >= self.threshold,
-                'score': best_score,
+                'live': score >= self.threshold,
+                'score': score,
+                'aggregate': self.aggregate,
                 'mean_score': float(np.mean(scores)),
+                'median_score': float(np.median(scores)),
                 'min_score': float(np.min(scores)),
-                'max_score': best_score,
+                'max_score': float(np.max(scores)),
                 'threshold': self.threshold,
                 'error': None,
                 'scores': [round(s, 4) for s in scores],

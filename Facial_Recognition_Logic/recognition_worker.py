@@ -47,6 +47,7 @@ def run_recognition_worker(frame_queue, results_queue, stop_event, attendance_ty
             model_dir=getattr(config, 'MODEL_PATH', 'models'),
             threshold=float(getattr(config, 'LIVENESS_THRESHOLD', 0.55)),
             scales=getattr(config, 'LIVENESS_SCALES', [2.7]),
+            aggregate=getattr(config, 'LIVENESS_AGGREGATE', 'max'),
         )
         settings_client = AntiSpoofSettingsClient(config)
         reporter = SecurityEventReporter(config)

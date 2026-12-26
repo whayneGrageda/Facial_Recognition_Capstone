@@ -11,6 +11,7 @@ import numpy as np
 from camera_utils import apply_brightness_gain, compute_brightness_gain, measure_frame_stats
 from challenge import ChallengeSession, yaw_proxy
 from config import Config
+from liveness_detector import LivenessDetector, aggregate_scores
 from database_logger import DatabaseLogger
 from enrollment_manager import EnrollmentManager
 from face_recognizer_v2 import FaceRecognizer
@@ -87,8 +88,25 @@ class TrackerTests(unittest.TestCase):
         )
         self.assertEqual(len(tracker.predict(2.0)), 0)
 
+    def test_center_distance_fallback_keeps_fast_moving_track(self):
+        tracker = ByteTrackLite(max_tracks=10, iou_threshold=0.25, max_age_seconds=0.4)
+        first = Detection(np.array([100.0, 100.0, 200.0, 200.0], dtype=np.float32), 0.9)
+        # No overlap with the previous box, but within plausible fast-motion distance.
+        second = Detection(np.array([300.0, 100.0, 400.0, 200.0], dtype=np.float32), 0.9)
+        tracks1, _ = tracker.update([first], 1.0)
+        tracks2, _ = tracker.update([second], 1.1)
+        self.assertEqual(len(tracks2), 1)
+        self.assertEqual(tracks2[0].track_id, tracks1[0].track_id)
+
 
 class LivenessTests(unittest.TestCase):
+    def test_liveness_aggregation_modes(self):
+        scores = [0.10, 0.90]
+        self.assertEqual(aggregate_scores(scores, 'max'), 0.90)
+        self.assertAlmostEqual(aggregate_scores(scores, 'mean'), 0.50)
+        self.assertAlmostEqual(aggregate_scores(scores, 'median'), 0.50)
+        self.assertEqual(aggregate_scores([], 'max'), 0.0)
+
     def test_missing_or_corrupt_model_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             model_path = os.path.join(tmp, 'MiniFASNetV2.onnx')

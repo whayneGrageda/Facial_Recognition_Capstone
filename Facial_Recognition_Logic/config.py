@@ -82,6 +82,7 @@ class Config:
 
     LIVENESS_THRESHOLD = float(os.getenv('LIVENESS_THRESHOLD', '0.55'))
     LIVENESS_SCALES = _csv_floats(os.getenv('LIVENESS_SCALES', '2.7'), [2.7])
+    LIVENESS_AGGREGATE = os.getenv('LIVENESS_AGGREGATE', 'max').lower()
     LIVENESS_TEMPORAL_WINDOW = int(os.getenv('LIVENESS_TEMPORAL_WINDOW', '3'))
     LIVENESS_CONFIRM_COUNT = int(os.getenv('LIVENESS_CONFIRM_COUNT', '2'))
     SPOOF_BLOCK_DURATION = float(os.getenv('SPOOF_BLOCK_DURATION', '10.0'))

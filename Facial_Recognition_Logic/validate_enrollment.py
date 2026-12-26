@@ -35,6 +35,7 @@ def main():
             model_dir=getattr(config, 'MODEL_PATH', 'models'),
             threshold=float(getattr(config, 'LIVENESS_THRESHOLD', 0.55)),
             scales=getattr(config, 'LIVENESS_SCALES', [2.7]),
+            aggregate=getattr(config, 'LIVENESS_AGGREGATE', 'max'),
         )
         manager = EnrollmentManager(config, recognizer, liveness)
         changed = manager.process_pending()
